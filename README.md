@@ -10,28 +10,50 @@ Pathfinder V1 是一个可试用的浏览器原型，用于验证核心流程：
 ## 工程结构
 
 ```text
-index.html
 src/
-  app.js
-  styles.css
+  app/
+    app/page.tsx
+    admin/page.tsx
+    reports/[id]/page.tsx
+    knowledge/page.tsx
+    globals.css
+  components/
+    PathfinderWorkspace.tsx
+  lib/
+    pathfinder-data.ts
+    pathfinder-report.ts
+  types/
+    pathfinder.ts
 docs/
   ARCHITECTURE.md
 ```
 
 ## 运行方式
 
-直接用浏览器打开：
+安装依赖：
 
-```text
-index.html
+```bash
+npm install
 ```
 
-当前版本不需要安装依赖，也不需要启动后端服务。数据暂存在浏览器 `localStorage`。
+启动开发环境：
+
+```bash
+npm run dev
+```
+
+默认访问：
+
+```text
+http://localhost:3000/app
+```
+
+当前阶段已经升级为 Next.js + TypeScript 工程。数据暂存在浏览器 `localStorage`，阶段 2 会接入数据库和后端 API。
 
 也可以执行语法检查：
 
 ```bash
-npm run check
+npm run typecheck
 ```
 
 ## V1 已覆盖的报告结构

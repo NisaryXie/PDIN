@@ -1,0 +1,82 @@
+export type ViewKey = "intake" | "admin" | "report" | "memory";
+
+export type Question = {
+  id: string;
+  layer: number;
+  category: string;
+  weight: number;
+  relevance: number;
+  text: string;
+  hint: string;
+};
+
+export type DataSource = {
+  id: string;
+  name: string;
+  type: string;
+  confidence: number;
+  status: string;
+};
+
+export type ReportVersion = {
+  version: string;
+  createdAt: string;
+  completion: number;
+  html: string;
+};
+
+export type ClientProfile = {
+  id: string;
+  code: string;
+  name: string;
+  createdAt: string;
+  answers: Record<string, string>;
+  reports: ReportVersion[];
+};
+
+export type PathfinderState = {
+  activeClientId: string;
+  clients: ClientProfile[];
+  questions: Question[];
+  sources: DataSource[];
+};
+
+export type BrowserSpeechRecognitionAlternative = {
+  transcript: string;
+  confidence: number;
+};
+
+export type BrowserSpeechRecognitionResult = {
+  readonly length: number;
+  item(index: number): BrowserSpeechRecognitionAlternative;
+  [index: number]: BrowserSpeechRecognitionAlternative;
+  isFinal: boolean;
+};
+
+export type BrowserSpeechRecognitionEvent = {
+  resultIndex: number;
+  results: {
+    readonly length: number;
+    item(index: number): BrowserSpeechRecognitionResult;
+    [index: number]: BrowserSpeechRecognitionResult;
+  };
+};
+
+export type BrowserSpeechRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+
+declare global {
+  interface Window {
+    webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
+    SpeechRecognition?: BrowserSpeechRecognitionConstructor;
+  }
+}

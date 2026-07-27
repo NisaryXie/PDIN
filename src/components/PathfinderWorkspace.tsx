@@ -1,0 +1,572 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { createInitialState, layerTitles, storageKey } from "@/lib/pathfinder-data";
+import {
+  completionPercent,
+  currentClient,
+  reportMetrics,
+  reportSections,
+  summarizeAnswer
+} from "@/lib/pathfinder-report";
+import type {
+  BrowserSpeechRecognition,
+  PathfinderState,
+  Question,
+  ViewKey
+} from "@/types/pathfinder";
+
+type Props = {
+  view: ViewKey;
+};
+
+const routeConfig: Record<ViewKey, { href: string; label: string; title: string; mark: string }> = {
+  intake: { href: "/app", label: "用户输入", title: "用户引导输入", mark: "⌁" },
+  admin: { href: "/admin", label: "管理员配置", title: "管理员配置", mark: "▦" },
+  report: { href: "/reports/current", label: "报告预览", title: "报告预览", mark: "◧" },
+  memory: { href: "/knowledge", label: "个人知识库", title: "个人知识库", mark: "◎" }
+};
+
+export function PathfinderWorkspace({ view }: Props) {
+  const [state, setState] = useState<PathfinderState | null>(null);
+  const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
+  const [answerDraft, setAnswerDraft] = useState("");
+  const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(storageKey);
+    setState(saved ? (JSON.parse(saved) as PathfinderState) : createInitialState());
+  }, []);
+
+  useEffect(() => {
+    if (!state) return;
+    window.localStorage.setItem(storageKey, JSON.stringify(state));
+  }, [state]);
+
+  useEffect(() => {
+    if (!state) return;
+    const question = state.questions[activeQuestionIndex];
+    const client = currentClient(state);
+    setAnswerDraft(client.answers[question.id] || "");
+  }, [activeQuestionIndex, state]);
+
+  useEffect(() => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    const speech = new SpeechRecognition();
+    speech.lang = "zh-CN";
+    speech.continuous = true;
+    speech.interimResults = true;
+    speech.onresult = (event) => {
+      let transcript = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        transcript += event.results[index][0].transcript;
+      }
+      setAnswerDraft(transcript);
+    };
+    speech.onend = () => setIsRecording(false);
+    setRecognition(speech);
+  }, []);
+
+  const client = state ? currentClient(state) : null;
+  const activeQuestion = state?.questions[activeQuestionIndex];
+  const completion = state ? completionPercent(state) : 0;
+  const stageLabel = activeQuestion
+    ? `Layer ${activeQuestion.layer} · ${activeQuestion.category}`
+    : "Pathfinder V1";
+
+  function updateState(updater: (draft: PathfinderState) => PathfinderState) {
+    setState((previous) => (previous ? updater(previous) : previous));
+  }
+
+  function saveAnswerAndContinue() {
+    if (!state || !activeQuestion) return;
+    updateState((draft) => {
+      const next = structuredClone(draft);
+      const target = currentClient(next);
+      target.answers[activeQuestion.id] = answerDraft;
+      return next;
+    });
+    setActiveQuestionIndex((index) => Math.min(index + 1, state.questions.length - 1));
+  }
+
+  function createClient() {
+    if (!state) return;
+    const code = `P${String(state.clients.length + 1).padStart(3, "0")}`;
+    const nextClient = {
+      id: crypto.randomUUID(),
+      code,
+      name: `Client ${state.clients.length + 1}`,
+      createdAt: new Date().toISOString(),
+      answers: {},
+      reports: []
+    };
+    setState({
+      ...state,
+      activeClientId: nextClient.id,
+      clients: [...state.clients, nextClient]
+    });
+    setActiveQuestionIndex(0);
+  }
+
+  function toggleVoice() {
+    if (!recognition) return;
+    if (isRecording) {
+      recognition.stop();
+      setIsRecording(false);
+      return;
+    }
+    recognition.start();
+    setIsRecording(true);
+  }
+
+  if (!state || !client || !activeQuestion) {
+    return <main className="workspace">Loading Pathfinder workspace...</main>;
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">P</div>
+          <div>
+            <p className="eyebrow">Pathfinder V1</p>
+            <h1>Decision Navigator</h1>
+          </div>
+        </div>
+
+        <nav className="nav" aria-label="主导航">
+          {(Object.keys(routeConfig) as ViewKey[]).map((key) => (
+            <Link key={key} className={`nav-item ${view === key ? "active" : ""}`} href={routeConfig[key].href}>
+              <span>{routeConfig[key].mark}</span>
+              <span>{routeConfig[key].label}</span>
+            </Link>
+          ))}
+        </nav>
+
+        <div className="client-switcher">
+          <label htmlFor="clientSelect">客户档案</label>
+          <select
+            id="clientSelect"
+            value={state.activeClientId}
+            onChange={(event) => {
+              setState({ ...state, activeClientId: event.target.value });
+              setActiveQuestionIndex(0);
+            }}
+          >
+            {state.clients.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.code} · {item.name}
+              </option>
+            ))}
+          </select>
+          <button className="ghost-button" onClick={createClient}>
+            新建客户
+          </button>
+        </div>
+      </aside>
+
+      <main className="workspace">
+        <section className="topbar">
+          <div>
+            <p className="eyebrow">{stageLabel}</p>
+            <h2>{routeConfig[view].title}</h2>
+          </div>
+          <div className="status-strip">
+            <span>{completion}% 完成</span>
+            <span>Report V1.0</span>
+          </div>
+        </section>
+
+        {view === "intake" && (
+          <IntakeView
+            answerDraft={answerDraft}
+            isRecording={isRecording}
+            question={activeQuestion}
+            recognitionAvailable={Boolean(recognition)}
+            sources={state.sources}
+            onAnswerChange={setAnswerDraft}
+            onPrevious={() => setActiveQuestionIndex((index) => Math.max(index - 1, 0))}
+            onSave={saveAnswerAndContinue}
+            onVoice={toggleVoice}
+          />
+        )}
+
+        {view === "admin" && (
+          <AdminView
+            state={state}
+            onQuestionChange={(questionId, field, value) => {
+              updateState((draft) => ({
+                ...draft,
+                questions: draft.questions.map((question) =>
+                  question.id === questionId ? { ...question, [field]: value } : question
+                )
+              }));
+            }}
+            onSourceChange={(sourceId, confidence) => {
+              updateState((draft) => ({
+                ...draft,
+                sources: draft.sources.map((source) =>
+                  source.id === sourceId ? { ...source, confidence } : source
+                )
+              }));
+            }}
+          />
+        )}
+
+        {view === "report" && (
+          <ReportView
+            state={state}
+            onPrint={() => window.print()}
+            onSaveVersion={() => {
+              updateState((draft) => {
+                const next = structuredClone(draft);
+                const target = currentClient(next);
+                target.reports.unshift({
+                  version: `V1.${target.reports.length}`,
+                  createdAt: new Date().toISOString(),
+                  completion: completionPercent(next),
+                  html: "Structured report snapshot saved in V1 local state."
+                });
+                return next;
+              });
+            }}
+          />
+        )}
+
+        {view === "memory" && <MemoryView state={state} />}
+      </main>
+    </div>
+  );
+}
+
+function IntakeView({
+  answerDraft,
+  isRecording,
+  question,
+  recognitionAvailable,
+  sources,
+  onAnswerChange,
+  onPrevious,
+  onSave,
+  onVoice
+}: {
+  answerDraft: string;
+  isRecording: boolean;
+  question: Question;
+  recognitionAvailable: boolean;
+  sources: PathfinderState["sources"];
+  onAnswerChange: (value: string) => void;
+  onPrevious: () => void;
+  onSave: () => void;
+  onVoice: () => void;
+}) {
+  return (
+    <div className="work-grid">
+      <section className="panel intake-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Guided Intake</p>
+            <h3>文字 / 语音引导</h3>
+          </div>
+          <button
+            className={`icon-button ${isRecording ? "recording" : ""}`}
+            disabled={!recognitionAvailable}
+            title={recognitionAvailable ? "语音输入" : "当前浏览器不支持语音识别"}
+            onClick={onVoice}
+          >
+            ◉
+          </button>
+        </div>
+
+        <div className="question-card">
+          <span className="pill">Layer {question.layer} · {question.category}</span>
+          <h4>{question.text}</h4>
+          <p>{question.hint}</p>
+        </div>
+
+        <textarea
+          rows={7}
+          placeholder="在这里输入用户回答，或点击右上角语音按钮开始转写..."
+          value={answerDraft}
+          onChange={(event) => onAnswerChange(event.target.value)}
+        />
+
+        <div className="action-row">
+          <button className="ghost-button" onClick={onPrevious}>
+            上一题
+          </button>
+          <button className="primary-button" onClick={onSave}>
+            保存并继续
+          </button>
+        </div>
+      </section>
+
+      <section className="panel compact-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Input Sources</p>
+            <h3>数据源引用</h3>
+          </div>
+        </div>
+        <div className="source-list">
+          {sources.map((source) => (
+            <div className="source-item" key={source.id}>
+              <strong>{source.name}</strong>
+              <p>
+                {source.type} · 可信度 {source.confidence}% · {source.status}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function AdminView({
+  state,
+  onQuestionChange,
+  onSourceChange
+}: {
+  state: PathfinderState;
+  onQuestionChange: (questionId: string, field: "weight" | "relevance", value: number) => void;
+  onSourceChange: (sourceId: string, confidence: number) => void;
+}) {
+  return (
+    <div className="work-grid admin-grid">
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Question Mapping</p>
+            <h3>问题库与权重映射</h3>
+          </div>
+        </div>
+        <div className="admin-list">
+          {state.questions.map((question) => (
+            <div className="admin-item" key={question.id}>
+              <div>
+                <strong>
+                  Layer {question.layer} · {question.category}
+                </strong>
+                <p>{question.text}</p>
+              </div>
+              <div>
+                <label className="mini-field">
+                  权重
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={question.weight}
+                    onChange={(event) => onQuestionChange(question.id, "weight", Number(event.target.value))}
+                  />
+                </label>
+                <label className="mini-field">
+                  相关性
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={question.relevance}
+                    onChange={(event) => onQuestionChange(question.id, "relevance", Number(event.target.value))}
+                  />
+                </label>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Data Governance</p>
+            <h3>数据源配置</h3>
+          </div>
+        </div>
+        <div className="admin-list">
+          {state.sources.map((source) => (
+            <div className="admin-item" key={source.id}>
+              <div>
+                <strong>{source.name}</strong>
+                <p>
+                  {source.type} · {source.status}
+                </p>
+              </div>
+              <label className="mini-field">
+                可信度
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={source.confidence}
+                  onChange={(event) => onSourceChange(source.id, Number(event.target.value))}
+                />
+              </label>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ReportView({
+  state,
+  onPrint,
+  onSaveVersion
+}: {
+  state: PathfinderState;
+  onPrint: () => void;
+  onSaveVersion: () => void;
+}) {
+  const client = currentClient(state);
+  const metrics = reportMetrics(state);
+  const sections = reportSections(state);
+
+  return (
+    <>
+      <div className="report-actions">
+        <button className="primary-button">生成 Pathfinder 报告</button>
+        <button className="ghost-button" onClick={onSaveVersion}>
+          保存版本
+        </button>
+        <button className="ghost-button" onClick={onPrint}>
+          导出 / 打印 PDF
+        </button>
+      </div>
+      <article className="report-paper">
+        <header className="report-cover">
+          <p className="eyebrow">Pathfinder Decision Intelligence Navigator</p>
+          <h2>个人战略导航报告</h2>
+          <div className="report-meta">
+            <div>客户代码</div>
+            <div>{client.code}</div>
+            <div>评估日期</div>
+            <div>{new Date().toLocaleDateString("zh-CN")}</div>
+            <div>报告版本</div>
+            <div>Prototype V1.0</div>
+            <div>保密等级</div>
+            <div>Confidential - For Client Use Only</div>
+          </div>
+        </header>
+
+        <section className="report-section">
+          <h3>执行摘要 Executive Summary</h3>
+          <div className="summary-grid">
+            <div>当前成功概率</div>
+            <div>{metrics.probability}%</div>
+            <div>潜在成功概率</div>
+            <div>{metrics.potential}%（完成关键杠杆后）</div>
+            <div>最大优势</div>
+            <div>{metrics.strongest}</div>
+            <div>最大限制</div>
+            <div>{metrics.weakest}</div>
+            <div>最重要建议</div>
+            <div>未来 90 天聚焦 V1 可交付版本、真实客户验证和关键杠杆改善，不扩张到完整生态系统。</div>
+          </div>
+        </section>
+
+        {sections.map(({ question, title, score, answer }) => (
+          <section className="report-section" key={question.id}>
+            <h3>
+              第{question.layer}层：{title}
+            </h3>
+            <p>{answer}</p>
+            <div className="section-table">
+              <div className="head">维度 Dimension</div>
+              <div className="head">当前评分 Score</div>
+              <div className="head">决策影响 Decision Impact</div>
+              <div>{question.category}</div>
+              <div>{score}/100</div>
+              <div>
+                权重 {question.weight}/10，相关性 {question.relevance}
+                %。该层将影响总体成功概率、关键杠杆排序与路线图优先级。
+              </div>
+            </div>
+          </section>
+        ))}
+
+        <section className="report-section">
+          <h3>最终建议 Final Recommendation</h3>
+          <p>
+            当前最应该做的不是继续扩大理论，而是把已有 Pathfinder
+            框架压缩成可交付版本，并用真实客户反馈持续校准。V1 只需要做到：客户愿意说真话，系统能整理信息，报告能指出关键路径，客户愿意为结果付费。
+          </p>
+        </section>
+      </article>
+    </>
+  );
+}
+
+function MemoryView({ state }: { state: PathfinderState }) {
+  const client = currentClient(state);
+  const memories = useMemo(
+    () =>
+      state.questions
+        .filter((question) => client.answers[question.id]?.trim())
+        .map((question) => ({
+          title: `Layer ${question.layer} · ${question.category}`,
+          body: summarizeAnswer(client.answers[question.id], "")
+        })),
+    [client, state.questions]
+  );
+
+  return (
+    <div className="work-grid">
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Personal Knowledge Base</p>
+            <h3>个人知识库</h3>
+          </div>
+        </div>
+        <div className="memory-list">
+          {memories.length > 0 ? (
+            memories.map((item) => (
+              <div className="memory-item" key={item.title}>
+                <strong>{item.title}</strong>
+                <p>{item.body}</p>
+              </div>
+            ))
+          ) : (
+            <div className="memory-item">
+              <strong>暂无知识条目</strong>
+              <p>完成用户输入后，这里会形成该客户的个人长期记忆。</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="panel compact-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Report Versions</p>
+            <h3>历史版本</h3>
+          </div>
+        </div>
+        <div className="version-list">
+          {client.reports.length > 0 ? (
+            client.reports.map((report) => (
+              <div className="version-item" key={`${report.version}-${report.createdAt}`}>
+                <strong>{report.version}</strong>
+                <p>
+                  {new Date(report.createdAt).toLocaleString("zh-CN")} · 完成度 {report.completion}%
+                </p>
+              </div>
+            ))
+          ) : (
+            <div className="version-item">
+              <strong>暂无历史版本</strong>
+              <p>生成报告后点击保存版本。</p>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

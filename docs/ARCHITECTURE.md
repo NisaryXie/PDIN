@@ -2,7 +2,7 @@
 
 ## Current V1 Scope
 
-This repository starts with a browser-first Pathfinder prototype. It validates the essential product loop before adding a persistent backend:
+This repository starts with a Next.js + TypeScript Pathfinder V1 application. It validates the essential product loop before adding a persistent backend:
 
 - guided user intake through text and browser speech recognition
 - per-client local profiles
@@ -14,15 +14,32 @@ This repository starts with a browser-first Pathfinder prototype. It validates t
 ## Frontend Structure
 
 ```text
-index.html
 src/
-  app.js
-  styles.css
+  app/
+    app/page.tsx
+    admin/page.tsx
+    reports/[id]/page.tsx
+    knowledge/page.tsx
+    globals.css
+  components/
+    PathfinderWorkspace.tsx
+  lib/
+    pathfinder-data.ts
+    pathfinder-report.ts
+  types/
+    pathfinder.ts
 docs/
   ARCHITECTURE.md
 ```
 
-The current implementation intentionally has no build step. This keeps V1 easy to open, inspect, and validate with real users.
+The current implementation uses browser `localStorage` for state. This keeps phase 1 focused on routing, UI structure, and domain model migration. Phase 2 will replace local state with persistent API-backed storage.
+
+## Routes
+
+- `/app`: user intake workspace
+- `/admin`: admin question, weight, relevance, and source configuration
+- `/reports/current`: report preview and version saving
+- `/knowledge`: per-client memory and report version history
 
 ## Target Full-Stack Direction
 
