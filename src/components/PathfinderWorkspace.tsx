@@ -110,13 +110,34 @@ export function PathfinderWorkspace({ view }: Props) {
 
   function saveAnswerAndContinue() {
     if (!state || !activeQuestion || activeUser?.role !== "client") return;
+    const isLastQuestion = activeQuestionIndex === state.questions.length - 1;
     updateState((draft) => {
       const next = structuredClone(draft);
       const target = currentClient(next);
       target.answers[activeQuestion.id] = answerDraft;
       return next;
     });
+    if (isLastQuestion) {
+      router.push("/reports/current");
+      return;
+    }
     setActiveQuestionIndex((index) => Math.min(index + 1, state.questions.length - 1));
+  }
+
+  function generateReportVersion() {
+    if (!state) return;
+    updateState((draft) => {
+      const next = structuredClone(draft);
+      const target = currentClient(next);
+      const completion = completionPercent(next);
+      target.reports.unshift({
+        version: `V1.${target.reports.length + 1}`,
+        createdAt: new Date().toISOString(),
+        completion,
+        html: `Generated Pathfinder report for ${target.code} at ${completion}% completion.`
+      });
+      return next;
+    });
   }
 
   function clientCompletion(clientId: string) {
@@ -309,20 +330,9 @@ export function PathfinderWorkspace({ view }: Props) {
           <ReportView
             state={state}
             canSaveVersion={activeUser.role === "admin"}
+            onGenerateReport={generateReportVersion}
             onPrint={() => window.print()}
-            onSaveVersion={() => {
-              updateState((draft) => {
-                const next = structuredClone(draft);
-                const target = currentClient(next);
-                target.reports.unshift({
-                  version: `V1.${target.reports.length}`,
-                  createdAt: new Date().toISOString(),
-                  completion: completionPercent(next),
-                  html: "Structured report snapshot saved in V1 local state."
-                });
-                return next;
-              });
-            }}
+            onSaveVersion={generateReportVersion}
           />
         )}
 
@@ -626,11 +636,13 @@ function AdminView({
 function ReportView({
   state,
   canSaveVersion,
+  onGenerateReport,
   onPrint,
   onSaveVersion
 }: {
   state: PathfinderState;
   canSaveVersion: boolean;
+  onGenerateReport: () => void;
   onPrint: () => void;
   onSaveVersion: () => void;
 }) {
@@ -641,7 +653,9 @@ function ReportView({
   return (
     <>
       <div className="report-actions">
-        <button className="primary-button">生成 Pathfinder 报告</button>
+        <button className="primary-button" onClick={onGenerateReport}>
+          生成 Pathfinder 报告
+        </button>
         {canSaveVersion && (
           <button className="ghost-button" onClick={onSaveVersion}>
             保存版本
@@ -661,11 +675,26 @@ function ReportView({
             <div>评估日期</div>
             <div>{new Date().toLocaleDateString("zh-CN")}</div>
             <div>报告版本</div>
-            <div>Prototype V1.0</div>
+            <div>{client.reports[0]?.version ?? "Draft - not generated"}</div>
             <div>保密等级</div>
             <div>Confidential - For Client Use Only</div>
           </div>
         </header>
+
+        {client.reports[0] ? (
+          <section className="generation-banner">
+            <strong>报告已生成</strong>
+            <span>
+              {client.reports[0].version} · {new Date(client.reports[0].createdAt).toLocaleString("zh-CN")} · 完成度{" "}
+              {client.reports[0].completion}%
+            </span>
+          </section>
+        ) : (
+          <section className="generation-banner pending">
+            <strong>报告尚未生成</strong>
+            <span>点击上方“生成 Pathfinder 报告”后，本次报告会保存为一个可迭代版本。</span>
+          </section>
+        )}
 
         <section className="report-section">
           <h3>执行摘要 Executive Summary</h3>

@@ -65,6 +65,8 @@ Open `/reports/current`.
 
 Show:
 
+- click "生成 Pathfinder 报告" to create a saved report version
+- the generated report banner with version, timestamp, and completion percentage
 - Executive Summary
 - current success probability
 - potential probability
@@ -84,7 +86,7 @@ Show:
 - data source confidence controls
 - client registry
 
-Then open `/reports/current` and click "保存版本".
+Then open `/reports/current` and click "生成 Pathfinder 报告" or "保存版本" to create another iteration.
 
 ### 13-15 minutes: Continuous Iteration
 
