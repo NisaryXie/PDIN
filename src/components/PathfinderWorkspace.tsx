@@ -46,6 +46,9 @@ export function PathfinderWorkspace({ view }: Props) {
   const [state, setState] = useState<PathfinderState | null>(null);
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [answerDraft, setAnswerDraft] = useState("");
+  const [newClientName, setNewClientName] = useState("");
+  const [newClientEmail, setNewClientEmail] = useState("");
+  const [newClientPassword, setNewClientPassword] = useState("client123");
   const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
   const [isRecording, setIsRecording] = useState(false);
 
@@ -116,16 +119,27 @@ export function PathfinderWorkspace({ view }: Props) {
     setActiveQuestionIndex((index) => Math.min(index + 1, state.questions.length - 1));
   }
 
+  function clientCompletion(clientId: string) {
+    if (!state) return 0;
+    const client = state.clients.find((item) => item.id === clientId);
+    if (!client) return 0;
+    const answered = state.questions.filter((question) => client.answers[question.id]?.trim()).length;
+    return Math.round((answered / state.questions.length) * 100);
+  }
+
   function createClient() {
     if (!state || activeUser?.role !== "admin") return;
+    if (!newClientName.trim() || !newClientEmail.trim() || newClientPassword.length < 6) return;
+    if (state.users.some((user) => user.email.toLowerCase() === newClientEmail.toLowerCase().trim())) return;
+
     const code = `P${String(state.clients.length + 1).padStart(3, "0")}`;
     const userId = crypto.randomUUID();
     const clientId = crypto.randomUUID();
     const user: AuthUser = {
       id: userId,
-      name: `Client ${state.clients.length + 1}`,
-      email: `client${state.clients.length + 1}@pathfinder.local`,
-      password: "client123",
+      name: newClientName.trim(),
+      email: newClientEmail.toLowerCase().trim(),
+      password: newClientPassword,
       role: "client",
       clientId,
       createdAt: new Date().toISOString()
@@ -134,7 +148,7 @@ export function PathfinderWorkspace({ view }: Props) {
       id: clientId,
       userId,
       code,
-      name: user.name,
+      name: newClientName.trim(),
       createdAt: new Date().toISOString(),
       answers: {},
       reports: []
@@ -145,6 +159,9 @@ export function PathfinderWorkspace({ view }: Props) {
       users: [...state.users, user],
       clients: [...state.clients, client]
     });
+    setNewClientName("");
+    setNewClientEmail("");
+    setNewClientPassword("client123");
     setActiveQuestionIndex(0);
   }
 
@@ -213,9 +230,6 @@ export function PathfinderWorkspace({ view }: Props) {
                   </option>
                 ))}
               </select>
-              <button className="ghost-button" onClick={createClient}>
-                新建客户
-              </button>
             </>
           ) : (
             <div className="profile-plate">
@@ -247,9 +261,12 @@ export function PathfinderWorkspace({ view }: Props) {
             answerDraft={answerDraft}
             isRecording={isRecording}
             question={activeQuestion}
+            questions={state.questions}
+            activeQuestionIndex={activeQuestionIndex}
             recognitionAvailable={Boolean(recognition)}
             sources={state.sources}
             onAnswerChange={setAnswerDraft}
+            onQuestionSelect={setActiveQuestionIndex}
             onPrevious={() => setActiveQuestionIndex((index) => Math.max(index - 1, 0))}
             onSave={saveAnswerAndContinue}
             onVoice={toggleVoice}
@@ -259,6 +276,16 @@ export function PathfinderWorkspace({ view }: Props) {
         {view === "admin" && activeUser.role === "admin" && (
           <AdminView
             state={state}
+            activeClientId={state.activeClientId}
+            clientCompletion={clientCompletion}
+            newClientName={newClientName}
+            newClientEmail={newClientEmail}
+            newClientPassword={newClientPassword}
+            onCreateClient={createClient}
+            onNewClientEmailChange={setNewClientEmail}
+            onNewClientNameChange={setNewClientName}
+            onNewClientPasswordChange={setNewClientPassword}
+            onSelectClient={(clientId) => setState({ ...state, activeClientId: clientId })}
             onQuestionChange={(questionId, field, value) => {
               updateState((draft) => ({
                 ...draft,
@@ -309,9 +336,12 @@ function IntakeView({
   answerDraft,
   isRecording,
   question,
+  questions,
+  activeQuestionIndex,
   recognitionAvailable,
   sources,
   onAnswerChange,
+  onQuestionSelect,
   onPrevious,
   onSave,
   onVoice
@@ -319,9 +349,12 @@ function IntakeView({
   answerDraft: string;
   isRecording: boolean;
   question: Question;
+  questions: Question[];
+  activeQuestionIndex: number;
   recognitionAvailable: boolean;
   sources: PathfinderState["sources"];
   onAnswerChange: (value: string) => void;
+  onQuestionSelect: (index: number) => void;
   onPrevious: () => void;
   onSave: () => void;
   onVoice: () => void;
@@ -350,6 +383,19 @@ function IntakeView({
           </span>
           <h4>{question.text}</h4>
           <p>{question.hint}</p>
+        </div>
+
+        <div className="question-rail" aria-label="问题导航">
+          {questions.map((item, index) => (
+            <button
+              className={`rail-step ${index === activeQuestionIndex ? "active" : ""}`}
+              key={item.id}
+              onClick={() => onQuestionSelect(index)}
+              title={item.category}
+            >
+              {item.layer}
+            </button>
+          ))}
         </div>
 
         <textarea
@@ -393,15 +439,112 @@ function IntakeView({
 
 function AdminView({
   state,
+  activeClientId,
+  clientCompletion,
+  newClientName,
+  newClientEmail,
+  newClientPassword,
+  onCreateClient,
+  onNewClientEmailChange,
+  onNewClientNameChange,
+  onNewClientPasswordChange,
+  onSelectClient,
   onQuestionChange,
   onSourceChange
 }: {
   state: PathfinderState;
+  activeClientId: string;
+  clientCompletion: (clientId: string) => number;
+  newClientName: string;
+  newClientEmail: string;
+  newClientPassword: string;
+  onCreateClient: () => void;
+  onNewClientEmailChange: (value: string) => void;
+  onNewClientNameChange: (value: string) => void;
+  onNewClientPasswordChange: (value: string) => void;
+  onSelectClient: (clientId: string) => void;
   onQuestionChange: (questionId: string, field: "weight" | "relevance", value: number) => void;
   onSourceChange: (sourceId: string, confidence: number) => void;
 }) {
   return (
-    <div className="work-grid admin-grid">
+    <>
+      <section className="panel demo-board">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Tonight Demo Control</p>
+            <h3>演示控制台</h3>
+          </div>
+        </div>
+        <div className="metric-grid">
+          <div className="metric-tile">
+            <span>客户档案</span>
+            <strong>{state.clients.length}</strong>
+          </div>
+          <div className="metric-tile">
+            <span>问题层级</span>
+            <strong>{state.questions.length}</strong>
+          </div>
+          <div className="metric-tile">
+            <span>数据源</span>
+            <strong>{state.sources.length}</strong>
+          </div>
+          <div className="metric-tile">
+            <span>当前完成度</span>
+            <strong>{clientCompletion(activeClientId)}%</strong>
+          </div>
+        </div>
+        <div className="demo-flow">
+          <span>1 注册真实客户</span>
+          <span>2 用户填写真实问题</span>
+          <span>3 管理员检查权重</span>
+          <span>4 生成报告并保存版本</span>
+        </div>
+      </section>
+
+      <div className="work-grid admin-grid">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Client Registry</p>
+              <h3>客户档案与账号</h3>
+            </div>
+          </div>
+          <div className="client-create-form">
+            <input
+              placeholder="客户姓名"
+              value={newClientName}
+              onChange={(event) => onNewClientNameChange(event.target.value)}
+            />
+            <input
+              placeholder="客户邮箱"
+              value={newClientEmail}
+              onChange={(event) => onNewClientEmailChange(event.target.value)}
+            />
+            <input
+              placeholder="初始密码"
+              value={newClientPassword}
+              onChange={(event) => onNewClientPasswordChange(event.target.value)}
+            />
+            <button className="primary-button" onClick={onCreateClient}>
+              创建真实客户账号
+            </button>
+          </div>
+          <div className="admin-list">
+            {state.clients.map((client) => (
+              <button
+                className={`client-row ${client.id === activeClientId ? "active" : ""}`}
+                key={client.id}
+                onClick={() => onSelectClient(client.id)}
+              >
+                <strong>
+                  {client.code} · {client.name}
+                </strong>
+                <span>完成度 {clientCompletion(client.id)}% · 报告版本 {client.reports.length}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
       <section className="panel">
         <div className="panel-heading">
           <div>
@@ -475,7 +618,8 @@ function AdminView({
           ))}
         </div>
       </section>
-    </div>
+      </div>
+    </>
   );
 }
 

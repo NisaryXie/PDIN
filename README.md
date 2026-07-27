@@ -64,6 +64,10 @@ http://localhost:3000/login
 - 登录：`/login`
 - 注册：`/register`
 
+## 客户演示
+
+今晚演示建议按 [docs/DEMO_PLAN.md](docs/DEMO_PLAN.md) 执行。核心原则是现场创建真实客户账号，并让客户输入真实决策问题，不预置模拟答案。
+
 也可以执行语法检查：
 
 ```bash
