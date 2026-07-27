@@ -86,7 +86,14 @@ export function buildReportUserPrompt(state: PathfinderState) {
       name: source.name,
       type: source.type,
       confidence: source.confidence,
-      status: source.status
+      status: source.status,
+      references: (source.references ?? []).map((reference) => ({
+        name: reference.name,
+        mimeType: reference.mimeType,
+        size: reference.size,
+        uploadedAt: reference.uploadedAt,
+        textPreview: reference.textPreview
+      }))
     })),
     questionMappings: state.questions.map((question) => ({
       id: question.id,

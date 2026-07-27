@@ -15,6 +15,7 @@ import type {
   AuthUser,
   BrowserSpeechRecognition,
   GeneratedReport,
+  KnowledgeReference,
   PathfinderState,
   Question,
   UserRole,
@@ -27,8 +28,7 @@ type Props = {
 
 const userRoutes: Array<{ key: ViewKey; href: string; label: string; title: string; mark: string }> = [
   { key: "intake", href: "/app", label: "我的输入", title: "用户引导输入", mark: "⌁" },
-  { key: "report", href: "/reports/current", label: "我的报告", title: "报告预览", mark: "◧" },
-  { key: "memory", href: "/knowledge", label: "我的知识库", title: "个人知识库", mark: "◎" }
+  { key: "report", href: "/reports/current", label: "我的报告", title: "报告预览", mark: "◧" }
 ];
 
 const adminRoutes: Array<{ key: ViewKey; href: string; label: string; title: string; mark: string }> = [
@@ -79,6 +79,7 @@ export function PathfinderWorkspace({ view }: Props) {
   useEffect(() => {
     if (!activeUser) return;
     if (activeUser.role === "client" && view === "admin") router.replace("/app");
+    if (activeUser.role === "client" && view === "memory") router.replace("/app");
     if (activeUser.role === "admin" && view === "intake") router.replace("/admin");
   }, [activeUser, router, view]);
 
@@ -265,6 +266,38 @@ export function PathfinderWorkspace({ view }: Props) {
     setActiveQuestionIndex(0);
   }
 
+  async function uploadKnowledgeReferences(sourceId: string, files: FileList | null) {
+    if (!files?.length || activeUser?.role !== "admin") return;
+    const references = await Promise.all(Array.from(files).map((file) => fileToKnowledgeReference(sourceId, file)));
+    updateState((draft) => ({
+      ...draft,
+      sources: draft.sources.map((source) =>
+        source.id === sourceId
+          ? {
+              ...source,
+              status: "已上传",
+              references: [...(source.references ?? []), ...references]
+            }
+          : source
+      )
+    }));
+  }
+
+  function removeKnowledgeReference(sourceId: string, referenceId: string) {
+    if (activeUser?.role !== "admin") return;
+    updateState((draft) => ({
+      ...draft,
+      sources: draft.sources.map((source) =>
+        source.id === sourceId
+          ? {
+              ...source,
+              references: (source.references ?? []).filter((reference) => reference.id !== referenceId)
+            }
+          : source
+      )
+    }));
+  }
+
   function logout() {
     if (!state) return;
     setState({ ...state, activeSession: undefined });
@@ -364,7 +397,6 @@ export function PathfinderWorkspace({ view }: Props) {
             questions={state.questions}
             activeQuestionIndex={activeQuestionIndex}
             recognitionAvailable={Boolean(recognition)}
-            sources={state.sources}
             onAnswerChange={setAnswerDraft}
             onQuestionSelect={setActiveQuestionIndex}
             onPrevious={() => setActiveQuestionIndex((index) => Math.max(index - 1, 0))}
@@ -402,6 +434,8 @@ export function PathfinderWorkspace({ view }: Props) {
                 )
               }));
             }}
+            onSourceUpload={uploadKnowledgeReferences}
+            onSourceReferenceRemove={removeKnowledgeReference}
           />
         )}
 
@@ -430,7 +464,6 @@ function IntakeView({
   questions,
   activeQuestionIndex,
   recognitionAvailable,
-  sources,
   onAnswerChange,
   onQuestionSelect,
   onPrevious,
@@ -443,7 +476,6 @@ function IntakeView({
   questions: Question[];
   activeQuestionIndex: number;
   recognitionAvailable: boolean;
-  sources: PathfinderState["sources"];
   onAnswerChange: (value: string) => void;
   onQuestionSelect: (index: number) => void;
   onPrevious: () => void;
@@ -451,7 +483,7 @@ function IntakeView({
   onVoice: () => void;
 }) {
   return (
-    <div className="work-grid">
+    <div className="single-work-grid">
       <section className="panel intake-panel">
         <div className="panel-heading">
           <div>
@@ -505,25 +537,6 @@ function IntakeView({
           </button>
         </div>
       </section>
-
-      <section className="panel compact-panel">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">Input Sources</p>
-            <h3>数据源引用</h3>
-          </div>
-        </div>
-        <div className="source-list">
-          {sources.map((source) => (
-            <div className="source-item" key={source.id}>
-              <strong>{source.name}</strong>
-              <p>
-                {source.type} · 可信度 {source.confidence}% · {source.status}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
@@ -541,7 +554,9 @@ function AdminView({
   onNewClientPasswordChange,
   onSelectClient,
   onQuestionChange,
-  onSourceChange
+  onSourceChange,
+  onSourceUpload,
+  onSourceReferenceRemove
 }: {
   state: PathfinderState;
   activeClientId: string;
@@ -556,6 +571,8 @@ function AdminView({
   onSelectClient: (clientId: string) => void;
   onQuestionChange: (questionId: string, field: "weight" | "relevance", value: number) => void;
   onSourceChange: (sourceId: string, confidence: number) => void;
+  onSourceUpload: (sourceId: string, files: FileList | null) => void;
+  onSourceReferenceRemove: (sourceId: string, referenceId: string) => void;
 }) {
   return (
     <>
@@ -683,7 +700,7 @@ function AdminView({
         <div className="panel-heading">
           <div>
             <p className="eyebrow">Data Governance</p>
-            <h3>数据源配置</h3>
+            <h3>知识库上传与管理</h3>
           </div>
         </div>
         <div className="admin-list">
@@ -692,8 +709,36 @@ function AdminView({
               <div>
                 <strong>{source.name}</strong>
                 <p>
-                  {source.type} · {source.status}
+                  {source.type} · {source.status} · 已上传 {source.references?.length ?? 0} 个文件
                 </p>
+                <div className="upload-box">
+                  <input
+                    type="file"
+                    multiple
+                    accept=".txt,.md,.csv,.json,.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                    onChange={(event) => {
+                      onSourceUpload(source.id, event.target.files);
+                      event.target.value = "";
+                    }}
+                  />
+                  {(source.references ?? []).length > 0 && (
+                    <div className="reference-list">
+                      {(source.references ?? []).map((reference) => (
+                        <div className="reference-item" key={reference.id}>
+                          <span>
+                            {reference.name} · {formatFileSize(reference.size)}
+                          </span>
+                          <button
+                            className="text-button"
+                            onClick={() => onSourceReferenceRemove(source.id, reference.id)}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
               <label className="mini-field">
                 可信度
@@ -712,6 +757,43 @@ function AdminView({
       </div>
     </>
   );
+}
+
+function fileToKnowledgeReference(sourceId: string, file: File): Promise<KnowledgeReference> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    const isTextLike =
+      file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
+    const baseReference = {
+      id: crypto.randomUUID(),
+      sourceId,
+      name: file.name,
+      mimeType: file.type || "application/octet-stream",
+      size: file.size,
+      uploadedAt: new Date().toISOString()
+    };
+
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      resolve({
+        ...baseReference,
+        dataUrl: isTextLike ? undefined : result,
+        textPreview: isTextLike ? result.slice(0, 1200) : undefined
+      });
+    };
+    reader.onerror = () => resolve(baseReference);
+    if (isTextLike) {
+      reader.readAsText(file);
+      return;
+    }
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function ReportView({

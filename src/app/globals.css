@@ -226,6 +226,12 @@ textarea {
   align-items: start;
 }
 
+.single-work-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 980px);
+  gap: 22px;
+}
+
 .admin-grid {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
@@ -447,6 +453,47 @@ textarea {
 .client-row span {
   color: var(--muted);
   font-size: 14px;
+}
+
+.upload-box {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.upload-box input[type="file"] {
+  width: 100%;
+  padding: 10px;
+  color: var(--muted);
+}
+
+.reference-list {
+  display: grid;
+  gap: 7px;
+}
+
+.reference-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 247, 0.74);
+}
+
+.reference-item span {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.text-button {
+  border: 0;
+  color: var(--signal);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 700;
 }
 
 .mini-field {

@@ -33,6 +33,18 @@ export type DataSource = {
   type: string;
   confidence: number;
   status: string;
+  references?: KnowledgeReference[];
+};
+
+export type KnowledgeReference = {
+  id: string;
+  sourceId: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: string;
+  textPreview?: string;
+  dataUrl?: string;
 };
 
 export type ReportVersion = {

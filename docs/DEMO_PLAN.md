@@ -84,6 +84,7 @@ Show:
 - client completion percentage
 - question category mapping
 - weightage and relevance controls
+- admin-only knowledge base upload by input source
 - data source confidence controls
 - client registry
 
