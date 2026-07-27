@@ -77,16 +77,15 @@ Show:
 
 ### 11-13 minutes: Admin Control
 
-Login back as admin and open `/admin`.
+Login back as admin and open `/admin`, `/questions`, and `/knowledge` from the left navigation.
 
 Show:
 
 - client completion percentage
-- question category mapping
-- weightage and relevance controls
+- client registry
+- question CRUD, category mapping, weightage, and relevance controls
 - admin-only knowledge base upload by input source
 - data source confidence controls
-- client registry
 
 Then open `/reports/current` and click "生成 Pathfinder 报告" or "保存版本" to create another iteration.
 

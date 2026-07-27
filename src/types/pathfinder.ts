@@ -1,4 +1,4 @@
-export type ViewKey = "intake" | "admin" | "report" | "memory";
+export type ViewKey = "intake" | "admin" | "questions" | "report" | "memory";
 
 export type UserRole = "client" | "admin";
 

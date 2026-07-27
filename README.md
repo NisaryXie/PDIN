@@ -14,6 +14,7 @@ src/
   app/
     app/page.tsx
     admin/page.tsx
+    questions/page.tsx
     reports/[id]/page.tsx
     knowledge/page.tsx
     globals.css
@@ -71,11 +72,11 @@ OPENAI_COMPAT_TIMEOUT_MS="180000"
 用户端与管理员端已经按角色分离：
 
 - 用户：`/app`、`/reports/current`
-- 管理员：`/admin`、`/reports/current`、`/knowledge`
+- 管理员：`/admin`、`/questions`、`/knowledge`、`/reports/current`
 - 登录：`/login`
 - 注册：`/register`
 
-知识库仅在管理端维护。管理员可在 `/admin` 的“知识库上传与管理”中，按 Human Intelligence、Bazi 八字、Qimen 奇门、行业数据、财务数据、金融指标、人事数据等数据源上传文件，并维护可信度；用户端只保留引导输入与报告查看，避免客户自行改动数据源引用。
+问题库和知识库仅在管理端维护。管理员可在 `/questions` 管理引导问题、分类、层级、权重和相关性；可在 `/knowledge` 按 Human Intelligence、Bazi 八字、Qimen 奇门、行业数据、财务数据、金融指标、人事数据等数据源上传文件，并维护可信度。用户端只保留引导输入与报告查看，避免客户自行改动问题库或数据源引用。
 
 ## 客户演示
 

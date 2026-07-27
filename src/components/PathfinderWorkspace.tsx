@@ -33,8 +33,9 @@ const userRoutes: Array<{ key: ViewKey; href: string; label: string; title: stri
 
 const adminRoutes: Array<{ key: ViewKey; href: string; label: string; title: string; mark: string }> = [
   { key: "admin", href: "/admin", label: "管理后台", title: "管理员配置", mark: "▦" },
+  { key: "questions", href: "/questions", label: "问题库管理", title: "问题库与权重映射", mark: "?" },
+  { key: "memory", href: "/knowledge", label: "知识库管理", title: "知识库上传与管理", mark: "◎" },
   { key: "report", href: "/reports/current", label: "客户报告", title: "客户报告预览", mark: "◧" },
-  { key: "memory", href: "/knowledge", label: "客户知识库", title: "客户知识库", mark: "◎" }
 ];
 
 function titleFor(view: ViewKey, role: UserRole) {
@@ -79,6 +80,7 @@ export function PathfinderWorkspace({ view }: Props) {
   useEffect(() => {
     if (!activeUser) return;
     if (activeUser.role === "client" && view === "admin") router.replace("/app");
+    if (activeUser.role === "client" && view === "questions") router.replace("/app");
     if (activeUser.role === "client" && view === "memory") router.replace("/app");
     if (activeUser.role === "admin" && view === "intake") router.replace("/admin");
   }, [activeUser, router, view]);
@@ -266,6 +268,39 @@ export function PathfinderWorkspace({ view }: Props) {
     setActiveQuestionIndex(0);
   }
 
+  function createQuestion(question: Omit<Question, "id">) {
+    if (activeUser?.role !== "admin") return;
+    updateState((draft) => ({
+      ...draft,
+      questions: sortQuestions([...draft.questions, { ...question, id: crypto.randomUUID() }])
+    }));
+  }
+
+  function updateQuestion(questionId: string, patch: Partial<Omit<Question, "id">>) {
+    if (activeUser?.role !== "admin") return;
+    updateState((draft) => ({
+      ...draft,
+      questions: sortQuestions(
+        draft.questions.map((question) => (question.id === questionId ? { ...question, ...patch } : question))
+      )
+    }));
+  }
+
+  function deleteQuestion(questionId: string) {
+    if (activeUser?.role !== "admin" || state?.questions.length === 1) return;
+    updateState((draft) => {
+      const next = structuredClone(draft);
+      next.questions = next.questions.filter((question) => question.id !== questionId);
+      next.clients = next.clients.map((client) => {
+        const answers = { ...client.answers };
+        delete answers[questionId];
+        return { ...client, answers };
+      });
+      return next;
+    });
+    setActiveQuestionIndex((index) => Math.max(0, Math.min(index, (state?.questions.length ?? 1) - 2)));
+  }
+
   async function uploadKnowledgeReferences(sourceId: string, files: FileList | null) {
     if (!files?.length || activeUser?.role !== "admin") return;
     const references = await Promise.all(Array.from(files).map((file) => fileToKnowledgeReference(sourceId, file)));
@@ -418,24 +453,15 @@ export function PathfinderWorkspace({ view }: Props) {
             onNewClientNameChange={setNewClientName}
             onNewClientPasswordChange={setNewClientPassword}
             onSelectClient={(clientId) => setState({ ...state, activeClientId: clientId })}
-            onQuestionChange={(questionId, field, value) => {
-              updateState((draft) => ({
-                ...draft,
-                questions: draft.questions.map((question) =>
-                  question.id === questionId ? { ...question, [field]: value } : question
-                )
-              }));
-            }}
-            onSourceChange={(sourceId, confidence) => {
-              updateState((draft) => ({
-                ...draft,
-                sources: draft.sources.map((source) =>
-                  source.id === sourceId ? { ...source, confidence } : source
-                )
-              }));
-            }}
-            onSourceUpload={uploadKnowledgeReferences}
-            onSourceReferenceRemove={removeKnowledgeReference}
+          />
+        )}
+
+        {view === "questions" && activeUser.role === "admin" && (
+          <QuestionBankView
+            questions={state.questions}
+            onCreateQuestion={createQuestion}
+            onDeleteQuestion={deleteQuestion}
+            onUpdateQuestion={updateQuestion}
           />
         )}
 
@@ -451,7 +477,24 @@ export function PathfinderWorkspace({ view }: Props) {
           />
         )}
 
-        {view === "memory" && <MemoryView state={state} role={activeUser.role} />}
+        {view === "memory" &&
+          (activeUser.role === "admin" ? (
+            <KnowledgeView
+              state={state}
+              onSourceChange={(sourceId, confidence) => {
+                updateState((draft) => ({
+                  ...draft,
+                  sources: draft.sources.map((source) =>
+                    source.id === sourceId ? { ...source, confidence } : source
+                  )
+                }));
+              }}
+              onSourceUpload={uploadKnowledgeReferences}
+              onSourceReferenceRemove={removeKnowledgeReference}
+            />
+          ) : (
+            <MemoryView state={state} role={activeUser.role} />
+          ))}
       </main>
     </div>
   );
@@ -552,11 +595,7 @@ function AdminView({
   onNewClientEmailChange,
   onNewClientNameChange,
   onNewClientPasswordChange,
-  onSelectClient,
-  onQuestionChange,
-  onSourceChange,
-  onSourceUpload,
-  onSourceReferenceRemove
+  onSelectClient
 }: {
   state: PathfinderState;
   activeClientId: string;
@@ -569,10 +608,6 @@ function AdminView({
   onNewClientNameChange: (value: string) => void;
   onNewClientPasswordChange: (value: string) => void;
   onSelectClient: (clientId: string) => void;
-  onQuestionChange: (questionId: string, field: "weight" | "relevance", value: number) => void;
-  onSourceChange: (sourceId: string, confidence: number) => void;
-  onSourceUpload: (sourceId: string, files: FileList | null) => void;
-  onSourceReferenceRemove: (sourceId: string, referenceId: string) => void;
 }) {
   return (
     <>
@@ -609,7 +644,7 @@ function AdminView({
         </div>
       </section>
 
-      <div className="work-grid admin-grid">
+      <div className="single-work-grid">
         <section className="panel">
           <div className="panel-heading">
             <div>
@@ -652,6 +687,122 @@ function AdminView({
             ))}
           </div>
         </section>
+      </div>
+    </>
+  );
+}
+
+function QuestionBankView({
+  questions,
+  onCreateQuestion,
+  onUpdateQuestion,
+  onDeleteQuestion
+}: {
+  questions: Question[];
+  onCreateQuestion: (question: Omit<Question, "id">) => void;
+  onUpdateQuestion: (questionId: string, patch: Partial<Omit<Question, "id">>) => void;
+  onDeleteQuestion: (questionId: string) => void;
+}) {
+  const [draft, setDraft] = useState<Omit<Question, "id">>({
+    layer: nextQuestionLayer(questions),
+    category: "Custom",
+    weight: 5,
+    relevance: 80,
+    text: "",
+    hint: ""
+  });
+
+  function updateDraft(field: keyof Omit<Question, "id">, value: string | number) {
+    setDraft((previous) => ({ ...previous, [field]: value }));
+  }
+
+  function addQuestion() {
+    if (!draft.category.trim() || !draft.text.trim()) return;
+    onCreateQuestion({
+      layer: clampNumber(draft.layer, 0, 99),
+      category: draft.category.trim(),
+      weight: clampNumber(draft.weight, 1, 10),
+      relevance: clampNumber(draft.relevance, 1, 100),
+      text: draft.text.trim(),
+      hint: draft.hint.trim()
+    });
+    setDraft({
+      layer: nextQuestionLayer(questions) + 1,
+      category: "Custom",
+      weight: 5,
+      relevance: 80,
+      text: "",
+      hint: ""
+    });
+  }
+
+  return (
+    <div className="question-bank-layout">
+      <section className="panel question-create-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Question Governance</p>
+            <h3>新增问题</h3>
+          </div>
+        </div>
+        <div className="question-create-form">
+          <label>
+            层级
+            <input
+              type="number"
+              min={0}
+              max={99}
+              value={draft.layer}
+              onChange={(event) => updateDraft("layer", Number(event.target.value))}
+            />
+          </label>
+          <label>
+            分类
+            <input value={draft.category} onChange={(event) => updateDraft("category", event.target.value)} />
+          </label>
+          <label>
+            权重
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={draft.weight}
+              onChange={(event) => updateDraft("weight", Number(event.target.value))}
+            />
+          </label>
+          <label>
+            相关性
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={draft.relevance}
+              onChange={(event) => updateDraft("relevance", Number(event.target.value))}
+            />
+          </label>
+          <label className="wide-field">
+            问题
+            <textarea
+              rows={3}
+              value={draft.text}
+              placeholder="输入新的引导问题"
+              onChange={(event) => updateDraft("text", event.target.value)}
+            />
+          </label>
+          <label className="wide-field">
+            提示
+            <textarea
+              rows={2}
+              value={draft.hint}
+              placeholder="输入给用户的回答提示"
+              onChange={(event) => updateDraft("hint", event.target.value)}
+            />
+          </label>
+          <button className="primary-button" onClick={addQuestion}>
+            新增问题
+          </button>
+        </div>
+      </section>
 
       <section className="panel">
         <div className="panel-heading">
@@ -659,40 +810,124 @@ function AdminView({
             <p className="eyebrow">Question Mapping</p>
             <h3>问题库与权重映射</h3>
           </div>
+          <span className="pill">{questions.length} 个问题</span>
         </div>
-        <div className="admin-list">
-          {state.questions.map((question) => (
-            <div className="admin-item" key={question.id}>
-              <div>
-                <strong>
-                  Layer {question.layer} · {question.category}
-                </strong>
-                <p>{question.text}</p>
-              </div>
-              <div>
-                <label className="mini-field">
+        <div className="question-admin-list">
+          {questions.map((question) => (
+            <div className="question-admin-card" key={question.id}>
+              <div className="question-admin-meta">
+                <label>
+                  Layer
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={question.layer}
+                    onChange={(event) => onUpdateQuestion(question.id, { layer: Number(event.target.value) })}
+                  />
+                </label>
+                <label>
+                  分类
+                  <input
+                    value={question.category}
+                    onChange={(event) => onUpdateQuestion(question.id, { category: event.target.value })}
+                  />
+                </label>
+                <label>
                   权重
                   <input
                     type="number"
                     min={1}
                     max={10}
                     value={question.weight}
-                    onChange={(event) => onQuestionChange(question.id, "weight", Number(event.target.value))}
+                    onChange={(event) => onUpdateQuestion(question.id, { weight: Number(event.target.value) })}
                   />
                 </label>
-                <label className="mini-field">
+                <label>
                   相关性
                   <input
                     type="number"
                     min={1}
                     max={100}
                     value={question.relevance}
-                    onChange={(event) => onQuestionChange(question.id, "relevance", Number(event.target.value))}
+                    onChange={(event) => onUpdateQuestion(question.id, { relevance: Number(event.target.value) })}
                   />
                 </label>
               </div>
+              <label>
+                问题内容
+                <textarea
+                  rows={3}
+                  value={question.text}
+                  onChange={(event) => onUpdateQuestion(question.id, { text: event.target.value })}
+                />
+              </label>
+              <label>
+                回答提示
+                <textarea
+                  rows={2}
+                  value={question.hint}
+                  onChange={(event) => onUpdateQuestion(question.id, { hint: event.target.value })}
+                />
+              </label>
+              <div className="action-row">
+                <button
+                  className="text-button"
+                  disabled={questions.length === 1}
+                  onClick={() => {
+                    if (window.confirm("确认删除这个问题？已有客户对该问题的回答也会被移除。")) {
+                      onDeleteQuestion(question.id);
+                    }
+                  }}
+                >
+                  删除问题
+                </button>
+              </div>
             </div>
           ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function KnowledgeView({
+  state,
+  onSourceChange,
+  onSourceUpload,
+  onSourceReferenceRemove
+}: {
+  state: PathfinderState;
+  onSourceChange: (sourceId: string, confidence: number) => void;
+  onSourceUpload: (sourceId: string, files: FileList | null) => void;
+  onSourceReferenceRemove: (sourceId: string, referenceId: string) => void;
+}) {
+  const uploadedCount = state.sources.reduce((sum, source) => sum + (source.references?.length ?? 0), 0);
+
+  return (
+    <div className="knowledge-layout">
+      <section className="panel knowledge-summary">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Input Sources</p>
+            <h3>数据源知识库</h3>
+          </div>
+        </div>
+        <div className="metric-grid">
+          <div className="metric-tile">
+            <span>数据源分类</span>
+            <strong>{state.sources.length}</strong>
+          </div>
+          <div className="metric-tile">
+            <span>已上传文件</span>
+            <strong>{uploadedCount}</strong>
+          </div>
+          <div className="metric-tile">
+            <span>平均可信度</span>
+            <strong>
+              {Math.round(state.sources.reduce((sum, source) => sum + source.confidence, 0) / state.sources.length)}%
+            </strong>
+          </div>
         </div>
       </section>
 
@@ -703,59 +938,57 @@ function AdminView({
             <h3>知识库上传与管理</h3>
           </div>
         </div>
-        <div className="admin-list">
+        <div className="source-admin-grid">
           {state.sources.map((source) => (
-            <div className="admin-item" key={source.id}>
-              <div>
-                <strong>{source.name}</strong>
-                <p>
-                  {source.type} · {source.status} · 已上传 {source.references?.length ?? 0} 个文件
-                </p>
-                <div className="upload-box">
-                  <input
-                    type="file"
-                    multiple
-                    accept=".txt,.md,.csv,.json,.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
-                    onChange={(event) => {
-                      onSourceUpload(source.id, event.target.files);
-                      event.target.value = "";
-                    }}
-                  />
-                  {(source.references ?? []).length > 0 && (
-                    <div className="reference-list">
-                      {(source.references ?? []).map((reference) => (
-                        <div className="reference-item" key={reference.id}>
-                          <span>
-                            {reference.name} · {formatFileSize(reference.size)}
-                          </span>
-                          <button
-                            className="text-button"
-                            onClick={() => onSourceReferenceRemove(source.id, reference.id)}
-                          >
-                            删除
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+            <div className="source-admin-card" key={source.id}>
+              <div className="source-admin-head">
+                <div>
+                  <strong>{source.name}</strong>
+                  <p>
+                    {source.type} · {source.status} · 已上传 {source.references?.length ?? 0} 个文件
+                  </p>
                 </div>
+                <label className="mini-field">
+                  可信度
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={source.confidence}
+                    onChange={(event) => onSourceChange(source.id, Number(event.target.value))}
+                  />
+                </label>
               </div>
-              <label className="mini-field">
-                可信度
+              <div className="upload-box">
                 <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={source.confidence}
-                  onChange={(event) => onSourceChange(source.id, Number(event.target.value))}
+                  type="file"
+                  multiple
+                  accept=".txt,.md,.csv,.json,.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                  onChange={(event) => {
+                    onSourceUpload(source.id, event.target.files);
+                    event.target.value = "";
+                  }}
                 />
-              </label>
+                {(source.references ?? []).length > 0 && (
+                  <div className="reference-list">
+                    {(source.references ?? []).map((reference) => (
+                      <div className="reference-item" key={reference.id}>
+                        <span>
+                          {reference.name} · {formatFileSize(reference.size)}
+                        </span>
+                        <button className="text-button" onClick={() => onSourceReferenceRemove(source.id, reference.id)}>
+                          删除
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ))}
         </div>
       </section>
-      </div>
-    </>
+    </div>
   );
 }
 
@@ -788,6 +1021,19 @@ function fileToKnowledgeReference(sourceId: string, file: File): Promise<Knowled
     }
     reader.readAsDataURL(file);
   });
+}
+
+function sortQuestions(questions: Question[]) {
+  return [...questions].sort((left, right) => left.layer - right.layer || left.category.localeCompare(right.category));
+}
+
+function nextQuestionLayer(questions: Question[]) {
+  return questions.reduce((max, question) => Math.max(max, question.layer), -1) + 1;
+}
+
+function clampNumber(value: number, min: number, max: number) {
+  if (Number.isNaN(value)) return min;
+  return Math.min(max, Math.max(min, value));
 }
 
 function formatFileSize(size: number) {

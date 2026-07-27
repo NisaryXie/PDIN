@@ -236,6 +236,20 @@ textarea {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
+.knowledge-layout {
+  display: grid;
+  gap: 22px;
+}
+
+.knowledge-summary {
+  max-width: 980px;
+}
+
+.question-bank-layout {
+  display: grid;
+  gap: 22px;
+}
+
 .panel,
 .report-paper {
   border: 1px solid var(--line);
@@ -453,6 +467,87 @@ textarea {
 .client-row span {
   color: var(--muted);
   font-size: 14px;
+}
+
+.question-create-form,
+.question-admin-list,
+.question-admin-card {
+  display: grid;
+  gap: 12px;
+}
+
+.question-create-form {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.question-create-form label,
+.question-admin-card label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.question-create-form input,
+.question-admin-card input,
+.question-admin-card textarea,
+.question-create-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+}
+
+.question-create-form .wide-field {
+  grid-column: span 2;
+}
+
+.question-create-form .primary-button {
+  align-self: end;
+}
+
+.question-admin-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: rgba(248, 244, 234, 0.58);
+}
+
+.question-admin-meta {
+  display: grid;
+  grid-template-columns: 92px minmax(180px, 1fr) 92px 112px;
+  gap: 10px;
+}
+
+.source-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.source-admin-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: rgba(248, 244, 234, 0.58);
+}
+
+.source-admin-card strong {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.source-admin-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.source-admin-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
 }
 
 .upload-box {
@@ -695,8 +790,16 @@ textarea {
 @media (max-width: 940px) {
   .app-shell,
   .work-grid,
-  .admin-grid {
+  .admin-grid,
+  .source-admin-grid,
+  .source-admin-head,
+  .question-create-form,
+  .question-admin-meta {
     grid-template-columns: 1fr;
+  }
+
+  .question-create-form .wide-field {
+    grid-column: auto;
   }
 
   .sidebar {
