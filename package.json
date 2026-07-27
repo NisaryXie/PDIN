@@ -1,0 +1,17 @@
+{
+  "name": "pathfinder-decision-intelligence-navigator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pathfinder V1 decision intelligence navigator prototype.",
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/app.js"
+  },
+  "keywords": [
+    "pathfinder",
+    "decision-intelligence",
+    "report-generator"
+  ],
+  "author": "NisaryXie",
+  "license": "UNLICENSED"
+}

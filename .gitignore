@@ -1,0 +1,19 @@
+# Dependencies and build outputs
+node_modules/
+dist/
+.vite/
+
+# Local runtime state
+.env
+.env.*
+*.log
+
+# Confidential client artifacts
+Pathfinder_P001_Final_Report*.pdf
+input.txt
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

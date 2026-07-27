@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pathfinder V1 Decision Navigator</title>
+    <link rel="stylesheet" href="src/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">P</div>
+          <div>
+            <p class="eyebrow">Pathfinder V1</p>
+            <h1>Decision Navigator</h1>
+          </div>
+        </div>
+
+        <nav class="nav" aria-label="主导航">
+          <button class="nav-item active" data-view="intake" title="用户输入">⌁<span>用户输入</span></button>
+          <button class="nav-item" data-view="admin" title="管理员配置">▦<span>管理员配置</span></button>
+          <button class="nav-item" data-view="report" title="报告预览">◧<span>报告预览</span></button>
+          <button class="nav-item" data-view="memory" title="个人知识库">◎<span>个人知识库</span></button>
+        </nav>
+
+        <div class="client-switcher">
+          <label for="clientSelect">客户档案</label>
+          <select id="clientSelect"></select>
+          <button id="newClientBtn" class="ghost-button">新建客户</button>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <section class="topbar">
+          <div>
+            <p class="eyebrow" id="currentStageLabel">Layer 0 · Reality Verification</p>
+            <h2 id="pageTitle">用户引导输入</h2>
+          </div>
+          <div class="status-strip">
+            <span id="completionBadge">0% 完成</span>
+            <span id="versionBadge">Report V1.0</span>
+          </div>
+        </section>
+
+        <section id="intakeView" class="view active">
+          <div class="work-grid">
+            <section class="panel intake-panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Guided Intake</p>
+                  <h3>文字 / 语音引导</h3>
+                </div>
+                <button id="voiceBtn" class="icon-button" title="语音输入">◉</button>
+              </div>
+
+              <div class="question-card">
+                <span id="questionCategory" class="pill">Reality</span>
+                <h4 id="questionText"></h4>
+                <p id="questionHint"></p>
+              </div>
+
+              <textarea id="answerInput" rows="7" placeholder="在这里输入用户回答，或点击右上角语音按钮开始转写..."></textarea>
+
+              <div class="action-row">
+                <button id="prevQuestionBtn" class="ghost-button">上一题</button>
+                <button id="saveAnswerBtn" class="primary-button">保存并继续</button>
+              </div>
+            </section>
+
+            <section class="panel compact-panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Input Sources</p>
+                  <h3>数据源引用</h3>
+                </div>
+              </div>
+              <div id="sourceList" class="source-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="adminView" class="view">
+          <div class="work-grid admin-grid">
+            <section class="panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Question Mapping</p>
+                  <h3>问题库与权重映射</h3>
+                </div>
+              </div>
+              <div id="questionAdminList" class="admin-list"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Data Governance</p>
+                  <h3>数据源配置</h3>
+                </div>
+              </div>
+              <div id="sourceAdminList" class="admin-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="reportView" class="view">
+          <div class="report-actions">
+            <button id="generateReportBtn" class="primary-button">生成 Pathfinder 报告</button>
+            <button id="saveVersionBtn" class="ghost-button">保存版本</button>
+            <button id="printReportBtn" class="ghost-button">导出 / 打印 PDF</button>
+          </div>
+          <article id="reportOutput" class="report-paper"></article>
+        </section>
+
+        <section id="memoryView" class="view">
+          <div class="work-grid">
+            <section class="panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Personal Knowledge Base</p>
+                  <h3>个人知识库</h3>
+                </div>
+              </div>
+              <div id="memoryList" class="memory-list"></div>
+            </section>
+            <section class="panel compact-panel">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Report Versions</p>
+                  <h3>历史版本</h3>
+                </div>
+              </div>
+              <div id="versionList" class="version-list"></div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="src/app.js"></script>
+  </body>
+</html>
