@@ -811,6 +811,7 @@ function ReportView({
 
         <section className="report-section">
           <h3>执行摘要 Executive Summary</h3>
+          {generatedReport?.executiveSummary && <p>{generatedReport.executiveSummary}</p>}
           <div className="summary-grid">
             <div>当前成功概率</div>
             <div>{metrics.probability}%</div>

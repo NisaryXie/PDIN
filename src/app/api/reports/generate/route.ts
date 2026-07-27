@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
-import { layerTitles } from "@/lib/pathfinder-data";
-import { completionPercent, currentClient, reportMetrics, reportSections } from "@/lib/pathfinder-report";
-import type { GeneratedReport, PathfinderState } from "@/types/pathfinder";
+import {
+  buildFallbackReport,
+  buildReportUserPrompt,
+  personalStrategicReportSystemPrompt
+} from "@/lib/report-prompt";
+import type { GeneratedReport, GeneratedReportSection, PathfinderState } from "@/types/pathfinder";
 
 const defaultBaseUrl = "https://www.dmxapi.cn/v1";
 const defaultModel = "gpt-5.5";
@@ -14,31 +17,16 @@ type ChatCompletionResponse = {
   }>;
 };
 
-function buildFallbackReport(state: PathfinderState): GeneratedReport {
-  const metrics = reportMetrics(state);
-  const sections = reportSections(state);
-
-  return {
-    executiveSummary:
-      "系统已根据当前输入生成 Pathfinder V1 报告草稿。部分层级仍需后续补充，当前版本可作为客户访谈后的第一版结构化导航。",
-    currentSuccessProbability: metrics.probability,
-    potentialSuccessProbability: metrics.potential,
-    biggestStrength: metrics.strongest,
-    biggestConstraint: metrics.weakest,
-    primaryRecommendation: "未来 90 天聚焦真实问题验证、关键杠杆改善和可交付报告版本，不扩张到完整生态系统。",
-    sections: sections.map(({ question, title, answer, score }) => ({
-      layer: question.layer,
-      title,
-      content: answer,
-      score,
-      decisionImpact: `权重 ${question.weight}/10，相关性 ${question.relevance}%。该层会影响成功概率、关键杠杆排序与路线图优先级。`
-    })),
-    finalRecommendation:
-      "当前应优先把真实输入沉淀为可验证报告版本，并通过客户反馈持续校准权重、建议和路线图。"
-  };
+function clampScore(value: unknown, fallback: number) {
+  const numberValue = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.max(0, Math.min(100, numberValue));
 }
 
-function extractJson(content: string): GeneratedReport {
+function asString(value: unknown, fallback: string) {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+function extractJson(content: string) {
   const fenced = content.match(/```json\s*([\s\S]*?)```/i);
   const raw = fenced?.[1] ?? content;
   const start = raw.indexOf("{");
@@ -46,15 +34,120 @@ function extractJson(content: string): GeneratedReport {
   if (start === -1 || end === -1 || end <= start) {
     throw new Error("Model response did not contain JSON.");
   }
-  return JSON.parse(raw.slice(start, end + 1)) as GeneratedReport;
+  return JSON.parse(raw.slice(start, end + 1)) as Partial<GeneratedReport>;
+}
+
+function normalizeReport(value: Partial<GeneratedReport>, fallback: GeneratedReport): GeneratedReport {
+  const fallbackByLayer = new Map(fallback.sections.map((section) => [section.layer, section]));
+  const inputSections = Array.isArray(value.sections) ? value.sections : [];
+  const inputByLayer = new Map<number, Partial<GeneratedReportSection>>();
+
+  for (const section of inputSections) {
+    if (typeof section?.layer === "number") {
+      inputByLayer.set(section.layer, section);
+    }
+  }
+
+  const sections = Array.from({ length: 11 }, (_, layer) => {
+    const source = inputByLayer.get(layer);
+    const safeFallback =
+      fallbackByLayer.get(layer) ??
+      ({
+        layer,
+        title: `Layer ${layer}`,
+        content: "该层信息尚未充分输入，需要在下一轮访谈中补充。",
+        score: 35,
+        decisionImpact: "信息不足，暂不宜作为关键结论。"
+      } satisfies GeneratedReportSection);
+
+    return {
+      layer,
+      title: asString(source?.title, safeFallback.title),
+      content: asString(source?.content, safeFallback.content),
+      score: clampScore(source?.score, safeFallback.score),
+      decisionImpact: asString(source?.decisionImpact, safeFallback.decisionImpact)
+    };
+  });
+
+  const currentSuccessProbability = clampScore(
+    value.currentSuccessProbability,
+    fallback.currentSuccessProbability
+  );
+  const potentialSuccessProbability = Math.max(
+    currentSuccessProbability,
+    clampScore(value.potentialSuccessProbability, fallback.potentialSuccessProbability)
+  );
+
+  return {
+    executiveSummary: asString(value.executiveSummary, fallback.executiveSummary),
+    currentSuccessProbability,
+    potentialSuccessProbability,
+    biggestStrength: asString(value.biggestStrength, fallback.biggestStrength),
+    biggestConstraint: asString(value.biggestConstraint, fallback.biggestConstraint),
+    primaryRecommendation: asString(value.primaryRecommendation, fallback.primaryRecommendation),
+    sections,
+    finalRecommendation: asString(value.finalRecommendation, fallback.finalRecommendation)
+  };
+}
+
+async function callModel({
+  baseUrl,
+  apiKey,
+  model,
+  state
+}: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  state: PathfinderState;
+}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60000);
+
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content: personalStrategicReportSystemPrompt
+          },
+          {
+            role: "user",
+            content: JSON.stringify(buildReportUserPrompt(state))
+          }
+        ],
+        temperature: 0.35,
+        response_format: { type: "json_object" }
+      }),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Model API failed: ${response.status} ${errorText.slice(0, 240)}`);
+    }
+
+    const completion = (await response.json()) as ChatCompletionResponse;
+    const content = completion.choices?.[0]?.message?.content;
+    if (!content) throw new Error("Model API returned an empty response.");
+    return content;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function POST(request: Request) {
   const payload = (await request.json()) as PathfinderState | { state: PathfinderState; dryRun?: boolean };
   const state = "state" in payload ? payload.state : payload;
   const dryRun = "state" in payload && payload.dryRun;
-  const client = currentClient(state);
-  const metrics = reportMetrics(state);
+  const fallback = buildFallbackReport(state);
   const baseUrl = process.env.OPENAI_COMPAT_BASE_URL || defaultBaseUrl;
   const apiKey = process.env.OPENAI_COMPAT_API_KEY;
   const model = process.env.OPENAI_COMPAT_MODEL || defaultModel;
@@ -62,7 +155,7 @@ export async function POST(request: Request) {
   if (dryRun || !apiKey) {
     return NextResponse.json(
       {
-        report: buildFallbackReport(state),
+        report: fallback,
         model,
         warning: dryRun
           ? "Dry run enabled. Used deterministic fallback report without calling external model API."
@@ -72,93 +165,18 @@ export async function POST(request: Request) {
     );
   }
 
-  const prompt = {
-    client: {
-      code: client.code,
-      name: client.name,
-      completion: completionPercent(state)
-    },
-    metrics,
-    questions: state.questions,
-    answers: client.answers,
-    dataSources: state.sources,
-    requiredLayerTitles: layerTitles,
-    outputContract: {
-      executiveSummary: "string",
-      currentSuccessProbability: "number",
-      potentialSuccessProbability: "number",
-      biggestStrength: "string",
-      biggestConstraint: "string",
-      primaryRecommendation: "string",
-      sections: [
-        {
-          layer: "number",
-          title: "string",
-          content: "string",
-          score: "number",
-          decisionImpact: "string"
-        }
-      ],
-      finalRecommendation: "string"
-    }
-  };
-
-  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are Pathfinder Decision Intelligence Navigator. Generate a serious Chinese strategic decision report. Return JSON only. Do not add markdown."
-        },
-        {
-          role: "user",
-          content: JSON.stringify(prompt)
-        }
-      ],
-      temperature: 0.4
-    })
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    return NextResponse.json(
-      {
-        report: buildFallbackReport(state),
-        model,
-        warning: `Model API failed: ${response.status} ${errorText.slice(0, 240)}`
-      },
-      { status: 200 }
-    );
-  }
-
-  const completion = (await response.json()) as ChatCompletionResponse;
-  const content = completion.choices?.[0]?.message?.content;
-  if (!content) {
-    return NextResponse.json(
-      {
-        report: buildFallbackReport(state),
-        model,
-        warning: "Model API returned an empty response. Used deterministic fallback report."
-      },
-      { status: 200 }
-    );
-  }
-
   try {
-    return NextResponse.json({ report: extractJson(content), model });
+    const content = await callModel({ baseUrl, apiKey, model, state });
+    return NextResponse.json({
+      report: normalizeReport(extractJson(content), fallback),
+      model
+    });
   } catch (error) {
     return NextResponse.json(
       {
-        report: buildFallbackReport(state),
+        report: fallback,
         model,
-        warning: error instanceof Error ? error.message : "Unable to parse model response."
+        warning: error instanceof Error ? error.message : "Unable to generate model report."
       },
       { status: 200 }
     );

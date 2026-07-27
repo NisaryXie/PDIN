@@ -58,6 +58,8 @@ OPENAI_COMPAT_API_KEY="your-api-key"
 OPENAI_COMPAT_MODEL="gpt-5.5"
 ```
 
+报告生成协议位于 [src/lib/report-prompt.ts](src/lib/report-prompt.ts)，要求模型返回 0-10 层完整 JSON 报告。服务端会校验并补齐缺失层级，避免演示时模型格式波动导致报告页不可用。
+
 ## 本地测试账号
 
 ```text

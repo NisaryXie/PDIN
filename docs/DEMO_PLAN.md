@@ -67,6 +67,7 @@ Show:
 
 - click "生成 Pathfinder 报告" to create a saved report version
 - the generated report banner with version, timestamp, and completion percentage
+- the model-generated Executive Summary and 0-10 layer strategic report
 - Executive Summary
 - current success probability
 - potential probability
