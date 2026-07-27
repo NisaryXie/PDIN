@@ -8,6 +8,7 @@ import type { GeneratedReport, GeneratedReportSection, PathfinderState } from "@
 
 const defaultBaseUrl = "https://www.dmxapi.cn/v1";
 const defaultModel = "gpt-5.5";
+const defaultTimeoutMs = 180000;
 
 type ChatCompletionResponse = {
   choices?: Array<{
@@ -94,15 +95,36 @@ async function callModel({
   baseUrl,
   apiKey,
   model,
-  state
+  state,
+  useJsonMode = true
 }: {
   baseUrl: string;
   apiKey: string;
   model: string;
   state: PathfinderState;
+  useJsonMode?: boolean;
 }) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60000);
+  const timeoutMs = Number(process.env.OPENAI_COMPAT_TIMEOUT_MS || defaultTimeoutMs);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const body: Record<string, unknown> = {
+    model,
+    messages: [
+      {
+        role: "system",
+        content: personalStrategicReportSystemPrompt
+      },
+      {
+        role: "user",
+        content: JSON.stringify(buildReportUserPrompt(state))
+      }
+    ],
+    temperature: 0.35
+  };
+
+  if (useJsonMode) {
+    body.response_format = { type: "json_object" };
+  }
 
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
@@ -111,21 +133,7 @@ async function callModel({
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        model,
-        messages: [
-          {
-            role: "system",
-            content: personalStrategicReportSystemPrompt
-          },
-          {
-            role: "user",
-            content: JSON.stringify(buildReportUserPrompt(state))
-          }
-        ],
-        temperature: 0.35,
-        response_format: { type: "json_object" }
-      }),
+      body: JSON.stringify(body),
       signal: controller.signal
     });
 
@@ -166,7 +174,16 @@ export async function POST(request: Request) {
   }
 
   try {
-    const content = await callModel({ baseUrl, apiKey, model, state });
+    let content: string;
+    try {
+      content = await callModel({ baseUrl, apiKey, model, state, useJsonMode: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (!/response_format|json_object|400|422/i.test(message)) {
+        throw error;
+      }
+      content = await callModel({ baseUrl, apiKey, model, state, useJsonMode: false });
+    }
     return NextResponse.json({
       report: normalizeReport(extractJson(content), fallback),
       model
