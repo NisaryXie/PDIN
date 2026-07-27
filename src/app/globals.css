@@ -140,6 +140,20 @@ input {
   font-size: 13px;
 }
 
+.profile-plate {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: rgba(248, 244, 234, 0.58);
+}
+
+.profile-plate span {
+  color: var(--muted);
+  font-size: 13px;
+  word-break: break-word;
+}
+
 select,
 textarea,
 input {
@@ -430,6 +444,69 @@ textarea {
   border: 1px dashed var(--line);
   color: var(--muted);
   background: rgba(255, 253, 247, 0.64);
+}
+
+.auth-shell {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 28px;
+}
+
+.auth-panel {
+  width: min(100%, 520px);
+  padding: 30px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 247, 0.96);
+  box-shadow: var(--shadow);
+}
+
+.auth-brand {
+  margin-bottom: 24px;
+}
+
+.auth-form {
+  display: grid;
+  gap: 14px;
+}
+
+.auth-form label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.auth-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.form-message {
+  margin: 0;
+  color: var(--signal);
+  line-height: 1.5;
+}
+
+.auth-footer {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.auth-footer a {
+  color: var(--deep);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-footer p {
+  margin: 0;
+  line-height: 1.5;
 }
 
 @media (max-width: 940px) {

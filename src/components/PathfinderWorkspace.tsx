@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { createInitialState, layerTitles, storageKey } from "@/lib/pathfinder-data";
+import { useRouter } from "next/navigation";
+import { createInitialState, normalizeState, storageKey } from "@/lib/pathfinder-data";
 import {
   completionPercent,
   currentClient,
@@ -11,9 +12,11 @@ import {
   summarizeAnswer
 } from "@/lib/pathfinder-report";
 import type {
+  AuthUser,
   BrowserSpeechRecognition,
   PathfinderState,
   Question,
+  UserRole,
   ViewKey
 } from "@/types/pathfinder";
 
@@ -21,14 +24,25 @@ type Props = {
   view: ViewKey;
 };
 
-const routeConfig: Record<ViewKey, { href: string; label: string; title: string; mark: string }> = {
-  intake: { href: "/app", label: "用户输入", title: "用户引导输入", mark: "⌁" },
-  admin: { href: "/admin", label: "管理员配置", title: "管理员配置", mark: "▦" },
-  report: { href: "/reports/current", label: "报告预览", title: "报告预览", mark: "◧" },
-  memory: { href: "/knowledge", label: "个人知识库", title: "个人知识库", mark: "◎" }
-};
+const userRoutes: Array<{ key: ViewKey; href: string; label: string; title: string; mark: string }> = [
+  { key: "intake", href: "/app", label: "我的输入", title: "用户引导输入", mark: "⌁" },
+  { key: "report", href: "/reports/current", label: "我的报告", title: "报告预览", mark: "◧" },
+  { key: "memory", href: "/knowledge", label: "我的知识库", title: "个人知识库", mark: "◎" }
+];
+
+const adminRoutes: Array<{ key: ViewKey; href: string; label: string; title: string; mark: string }> = [
+  { key: "admin", href: "/admin", label: "管理后台", title: "管理员配置", mark: "▦" },
+  { key: "report", href: "/reports/current", label: "客户报告", title: "客户报告预览", mark: "◧" },
+  { key: "memory", href: "/knowledge", label: "客户知识库", title: "客户知识库", mark: "◎" }
+];
+
+function titleFor(view: ViewKey, role: UserRole) {
+  const routes = role === "admin" ? adminRoutes : userRoutes;
+  return routes.find((route) => route.key === view)?.title ?? "Pathfinder V1";
+}
 
 export function PathfinderWorkspace({ view }: Props) {
+  const router = useRouter();
   const [state, setState] = useState<PathfinderState | null>(null);
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [answerDraft, setAnswerDraft] = useState("");
@@ -37,7 +51,8 @@ export function PathfinderWorkspace({ view }: Props) {
 
   useEffect(() => {
     const saved = window.localStorage.getItem(storageKey);
-    setState(saved ? (JSON.parse(saved) as PathfinderState) : createInitialState());
+    const loaded = saved ? normalizeState(JSON.parse(saved) as PathfinderState) : createInitialState();
+    setState(loaded);
   }, []);
 
   useEffect(() => {
@@ -45,12 +60,27 @@ export function PathfinderWorkspace({ view }: Props) {
     window.localStorage.setItem(storageKey, JSON.stringify(state));
   }, [state]);
 
+  const activeUser = state?.users.find((user) => user.id === state.activeSession?.userId);
+  const activeClient = state ? currentClient(state) : null;
+  const activeQuestion = state?.questions[activeQuestionIndex];
+  const completion = state ? completionPercent(state) : 0;
+
   useEffect(() => {
     if (!state) return;
-    const question = state.questions[activeQuestionIndex];
+    if (!activeUser) router.replace("/login");
+  }, [activeUser, router, state]);
+
+  useEffect(() => {
+    if (!activeUser) return;
+    if (activeUser.role === "client" && view === "admin") router.replace("/app");
+    if (activeUser.role === "admin" && view === "intake") router.replace("/admin");
+  }, [activeUser, router, view]);
+
+  useEffect(() => {
+    if (!state || !activeQuestion) return;
     const client = currentClient(state);
-    setAnswerDraft(client.answers[question.id] || "");
-  }, [activeQuestionIndex, state]);
+    setAnswerDraft(client.answers[activeQuestion.id] || "");
+  }, [activeQuestion, activeQuestionIndex, state]);
 
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -71,19 +101,12 @@ export function PathfinderWorkspace({ view }: Props) {
     setRecognition(speech);
   }, []);
 
-  const client = state ? currentClient(state) : null;
-  const activeQuestion = state?.questions[activeQuestionIndex];
-  const completion = state ? completionPercent(state) : 0;
-  const stageLabel = activeQuestion
-    ? `Layer ${activeQuestion.layer} · ${activeQuestion.category}`
-    : "Pathfinder V1";
-
   function updateState(updater: (draft: PathfinderState) => PathfinderState) {
     setState((previous) => (previous ? updater(previous) : previous));
   }
 
   function saveAnswerAndContinue() {
-    if (!state || !activeQuestion) return;
+    if (!state || !activeQuestion || activeUser?.role !== "client") return;
     updateState((draft) => {
       const next = structuredClone(draft);
       const target = currentClient(next);
@@ -94,22 +117,41 @@ export function PathfinderWorkspace({ view }: Props) {
   }
 
   function createClient() {
-    if (!state) return;
+    if (!state || activeUser?.role !== "admin") return;
     const code = `P${String(state.clients.length + 1).padStart(3, "0")}`;
-    const nextClient = {
-      id: crypto.randomUUID(),
-      code,
+    const userId = crypto.randomUUID();
+    const clientId = crypto.randomUUID();
+    const user: AuthUser = {
+      id: userId,
       name: `Client ${state.clients.length + 1}`,
+      email: `client${state.clients.length + 1}@pathfinder.local`,
+      password: "client123",
+      role: "client",
+      clientId,
+      createdAt: new Date().toISOString()
+    };
+    const client = {
+      id: clientId,
+      userId,
+      code,
+      name: user.name,
       createdAt: new Date().toISOString(),
       answers: {},
       reports: []
     };
     setState({
       ...state,
-      activeClientId: nextClient.id,
-      clients: [...state.clients, nextClient]
+      activeClientId: client.id,
+      users: [...state.users, user],
+      clients: [...state.clients, client]
     });
     setActiveQuestionIndex(0);
+  }
+
+  function logout() {
+    if (!state) return;
+    setState({ ...state, activeSession: undefined });
+    router.replace("/login");
   }
 
   function toggleVoice() {
@@ -123,9 +165,15 @@ export function PathfinderWorkspace({ view }: Props) {
     setIsRecording(true);
   }
 
-  if (!state || !client || !activeQuestion) {
+  if (!state || !activeUser || !activeClient || !activeQuestion) {
     return <main className="workspace">Loading Pathfinder workspace...</main>;
   }
+
+  const routes = activeUser.role === "admin" ? adminRoutes : userRoutes;
+  const stageLabel =
+    activeUser.role === "admin"
+      ? `${activeClient.code} · ${activeClient.name}`
+      : `Layer ${activeQuestion.layer} · ${activeQuestion.category}`;
 
   return (
     <div className="app-shell">
@@ -134,37 +182,49 @@ export function PathfinderWorkspace({ view }: Props) {
           <div className="brand-mark">P</div>
           <div>
             <p className="eyebrow">Pathfinder V1</p>
-            <h1>Decision Navigator</h1>
+            <h1>{activeUser.role === "admin" ? "Admin Console" : "Client App"}</h1>
           </div>
         </div>
 
         <nav className="nav" aria-label="主导航">
-          {(Object.keys(routeConfig) as ViewKey[]).map((key) => (
-            <Link key={key} className={`nav-item ${view === key ? "active" : ""}`} href={routeConfig[key].href}>
-              <span>{routeConfig[key].mark}</span>
-              <span>{routeConfig[key].label}</span>
+          {routes.map((route) => (
+            <Link key={route.key} className={`nav-item ${view === route.key ? "active" : ""}`} href={route.href}>
+              <span>{route.mark}</span>
+              <span>{route.label}</span>
             </Link>
           ))}
         </nav>
 
         <div className="client-switcher">
-          <label htmlFor="clientSelect">客户档案</label>
-          <select
-            id="clientSelect"
-            value={state.activeClientId}
-            onChange={(event) => {
-              setState({ ...state, activeClientId: event.target.value });
-              setActiveQuestionIndex(0);
-            }}
-          >
-            {state.clients.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.code} · {item.name}
-              </option>
-            ))}
-          </select>
-          <button className="ghost-button" onClick={createClient}>
-            新建客户
+          <label htmlFor="clientSelect">{activeUser.role === "admin" ? "管理客户档案" : "当前用户"}</label>
+          {activeUser.role === "admin" ? (
+            <>
+              <select
+                id="clientSelect"
+                value={state.activeClientId}
+                onChange={(event) => {
+                  setState({ ...state, activeClientId: event.target.value });
+                  setActiveQuestionIndex(0);
+                }}
+              >
+                {state.clients.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.code} · {item.name}
+                  </option>
+                ))}
+              </select>
+              <button className="ghost-button" onClick={createClient}>
+                新建客户
+              </button>
+            </>
+          ) : (
+            <div className="profile-plate">
+              <strong>{activeUser.name}</strong>
+              <span>{activeUser.email}</span>
+            </div>
+          )}
+          <button className="ghost-button" onClick={logout}>
+            退出登录
           </button>
         </div>
       </aside>
@@ -173,15 +233,16 @@ export function PathfinderWorkspace({ view }: Props) {
         <section className="topbar">
           <div>
             <p className="eyebrow">{stageLabel}</p>
-            <h2>{routeConfig[view].title}</h2>
+            <h2>{titleFor(view, activeUser.role)}</h2>
           </div>
           <div className="status-strip">
+            <span>{activeUser.role === "admin" ? "Admin" : "Client"}</span>
             <span>{completion}% 完成</span>
             <span>Report V1.0</span>
           </div>
         </section>
 
-        {view === "intake" && (
+        {view === "intake" && activeUser.role === "client" && (
           <IntakeView
             answerDraft={answerDraft}
             isRecording={isRecording}
@@ -195,7 +256,7 @@ export function PathfinderWorkspace({ view }: Props) {
           />
         )}
 
-        {view === "admin" && (
+        {view === "admin" && activeUser.role === "admin" && (
           <AdminView
             state={state}
             onQuestionChange={(questionId, field, value) => {
@@ -220,6 +281,7 @@ export function PathfinderWorkspace({ view }: Props) {
         {view === "report" && (
           <ReportView
             state={state}
+            canSaveVersion={activeUser.role === "admin"}
             onPrint={() => window.print()}
             onSaveVersion={() => {
               updateState((draft) => {
@@ -237,7 +299,7 @@ export function PathfinderWorkspace({ view }: Props) {
           />
         )}
 
-        {view === "memory" && <MemoryView state={state} />}
+        {view === "memory" && <MemoryView state={state} role={activeUser.role} />}
       </main>
     </div>
   );
@@ -283,7 +345,9 @@ function IntakeView({
         </div>
 
         <div className="question-card">
-          <span className="pill">Layer {question.layer} · {question.category}</span>
+          <span className="pill">
+            Layer {question.layer} · {question.category}
+          </span>
           <h4>{question.text}</h4>
           <p>{question.hint}</p>
         </div>
@@ -417,10 +481,12 @@ function AdminView({
 
 function ReportView({
   state,
+  canSaveVersion,
   onPrint,
   onSaveVersion
 }: {
   state: PathfinderState;
+  canSaveVersion: boolean;
   onPrint: () => void;
   onSaveVersion: () => void;
 }) {
@@ -432,9 +498,11 @@ function ReportView({
     <>
       <div className="report-actions">
         <button className="primary-button">生成 Pathfinder 报告</button>
-        <button className="ghost-button" onClick={onSaveVersion}>
-          保存版本
-        </button>
+        {canSaveVersion && (
+          <button className="ghost-button" onClick={onSaveVersion}>
+            保存版本
+          </button>
+        )}
         <button className="ghost-button" onClick={onPrint}>
           导出 / 打印 PDF
         </button>
@@ -503,7 +571,7 @@ function ReportView({
   );
 }
 
-function MemoryView({ state }: { state: PathfinderState }) {
+function MemoryView({ state, role }: { state: PathfinderState; role: UserRole }) {
   const client = currentClient(state);
   const memories = useMemo(
     () =>
@@ -521,8 +589,8 @@ function MemoryView({ state }: { state: PathfinderState }) {
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <p className="eyebrow">Personal Knowledge Base</p>
-            <h3>个人知识库</h3>
+            <p className="eyebrow">{role === "admin" ? "Client Knowledge Base" : "Personal Knowledge Base"}</p>
+            <h3>{role === "admin" ? "客户知识库" : "个人知识库"}</h3>
           </div>
         </div>
         <div className="memory-list">
@@ -536,7 +604,7 @@ function MemoryView({ state }: { state: PathfinderState }) {
           ) : (
             <div className="memory-item">
               <strong>暂无知识条目</strong>
-              <p>完成用户输入后，这里会形成该客户的个人长期记忆。</p>
+              <p>完成用户输入后，这里会形成该客户的长期记忆。</p>
             </div>
           )}
         </div>
@@ -562,7 +630,7 @@ function MemoryView({ state }: { state: PathfinderState }) {
           ) : (
             <div className="version-item">
               <strong>暂无历史版本</strong>
-              <p>生成报告后点击保存版本。</p>
+              <p>{role === "admin" ? "生成报告后点击保存版本。" : "管理员发布报告后会显示在这里。"}</p>
             </div>
           )}
         </div>

@@ -45,10 +45,24 @@ npm run dev
 默认访问：
 
 ```text
-http://localhost:3000/app
+http://localhost:3000/login
 ```
 
 当前阶段已经升级为 Next.js + TypeScript 工程。数据暂存在浏览器 `localStorage`，阶段 2 会接入数据库和后端 API。
+
+## 本地测试账号
+
+```text
+用户端：client@pathfinder.local / client123
+管理员：admin@pathfinder.local / admin123
+```
+
+用户端与管理员端已经按角色分离：
+
+- 用户：`/app`、`/reports/current`、`/knowledge`
+- 管理员：`/admin`、`/reports/current`、`/knowledge`
+- 登录：`/login`
+- 注册：`/register`
 
 也可以执行语法检查：
 

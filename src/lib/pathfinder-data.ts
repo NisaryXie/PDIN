@@ -129,8 +129,25 @@ export const layerTitles = [
 ];
 
 export function createInitialState(): PathfinderState {
+  const adminUser = {
+    id: crypto.randomUUID(),
+    name: "Pathfinder Admin",
+    email: "admin@pathfinder.local",
+    password: "admin123",
+    role: "admin" as const,
+    createdAt: new Date().toISOString()
+  };
+  const clientUser = {
+    id: crypto.randomUUID(),
+    name: "Prototype Client",
+    email: "client@pathfinder.local",
+    password: "client123",
+    role: "client" as const,
+    createdAt: new Date().toISOString()
+  };
   const firstClient = {
     id: crypto.randomUUID(),
+    userId: clientUser.id,
     code: "P001",
     name: "Prototype Client",
     createdAt: new Date().toISOString(),
@@ -140,8 +157,22 @@ export function createInitialState(): PathfinderState {
 
   return {
     activeClientId: firstClient.id,
+    users: [{ ...clientUser, clientId: firstClient.id }, adminUser],
     clients: [firstClient],
     questions: defaultQuestions,
     sources: defaultSources
+  };
+}
+
+export function normalizeState(state: PathfinderState): PathfinderState {
+  if (state.users?.length) return state;
+
+  const next = createInitialState();
+  return {
+    ...next,
+    activeClientId: state.activeClientId || next.activeClientId,
+    clients: state.clients?.length ? state.clients : next.clients,
+    questions: state.questions?.length ? state.questions : next.questions,
+    sources: state.sources?.length ? state.sources : next.sources
   };
 }

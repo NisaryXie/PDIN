@@ -2,6 +2,11 @@ import { layerTitles } from "@/lib/pathfinder-data";
 import type { ClientProfile, PathfinderState, Question } from "@/types/pathfinder";
 
 export function currentClient(state: PathfinderState): ClientProfile {
+  const activeUser = state.users.find((user) => user.id === state.activeSession?.userId);
+  if (activeUser?.role === "client" && activeUser.clientId) {
+    return state.clients.find((client) => client.id === activeUser.clientId) ?? state.clients[0];
+  }
+
   return state.clients.find((client) => client.id === state.activeClientId) ?? state.clients[0];
 }
 

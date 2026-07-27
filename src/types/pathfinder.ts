@@ -1,5 +1,22 @@
 export type ViewKey = "intake" | "admin" | "report" | "memory";
 
+export type UserRole = "client" | "admin";
+
+export type AuthUser = {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  clientId?: string;
+  createdAt: string;
+};
+
+export type AuthSession = {
+  userId: string;
+  startedAt: string;
+};
+
 export type Question = {
   id: string;
   layer: number;
@@ -27,6 +44,7 @@ export type ReportVersion = {
 
 export type ClientProfile = {
   id: string;
+  userId?: string;
   code: string;
   name: string;
   createdAt: string;
@@ -36,6 +54,8 @@ export type ClientProfile = {
 
 export type PathfinderState = {
   activeClientId: string;
+  activeSession?: AuthSession;
+  users: AuthUser[];
   clients: ClientProfile[];
   questions: Question[];
   sources: DataSource[];
