@@ -8,6 +8,7 @@ tsconfig.tsbuildinfo
 # Local runtime state
 .env
 .env.*
+!.env.example
 *.log
 
 # Confidential client artifacts

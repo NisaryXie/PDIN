@@ -468,6 +468,16 @@ textarea {
   margin: 0 0 18px;
 }
 
+.generation-message {
+  max-width: 980px;
+  margin: 0 auto 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: rgba(255, 253, 247, 0.86);
+  line-height: 1.45;
+}
+
 .report-paper {
   max-width: 980px;
   margin: 0 auto;

@@ -50,6 +50,14 @@ http://localhost:3000/login
 
 当前阶段已经升级为 Next.js + TypeScript 工程。数据暂存在浏览器 `localStorage`，阶段 2 会接入数据库和后端 API。
 
+报告生成已经接入 OpenAI-compatible Chat Completions API。请在本地 `.env.local` 配置：
+
+```bash
+OPENAI_COMPAT_BASE_URL="https://www.dmxapi.cn/v1"
+OPENAI_COMPAT_API_KEY="your-api-key"
+OPENAI_COMPAT_MODEL="gpt-5.5"
+```
+
 ## 本地测试账号
 
 ```text

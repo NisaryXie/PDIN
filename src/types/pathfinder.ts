@@ -39,7 +39,28 @@ export type ReportVersion = {
   version: string;
   createdAt: string;
   completion: number;
+  status?: "generated" | "failed" | "manual";
+  model?: string;
   html: string;
+};
+
+export type GeneratedReportSection = {
+  layer: number;
+  title: string;
+  content: string;
+  score: number;
+  decisionImpact: string;
+};
+
+export type GeneratedReport = {
+  executiveSummary: string;
+  currentSuccessProbability: number;
+  potentialSuccessProbability: number;
+  biggestStrength: string;
+  biggestConstraint: string;
+  primaryRecommendation: string;
+  sections: GeneratedReportSection[];
+  finalRecommendation: string;
 };
 
 export type ClientProfile = {

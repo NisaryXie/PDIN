@@ -14,6 +14,7 @@ import {
 import type {
   AuthUser,
   BrowserSpeechRecognition,
+  GeneratedReport,
   PathfinderState,
   Question,
   UserRole,
@@ -51,6 +52,8 @@ export function PathfinderWorkspace({ view }: Props) {
   const [newClientPassword, setNewClientPassword] = useState("client123");
   const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [generationMessage, setGenerationMessage] = useState("");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(storageKey);
@@ -124,7 +127,81 @@ export function PathfinderWorkspace({ view }: Props) {
     setActiveQuestionIndex((index) => Math.min(index + 1, state.questions.length - 1));
   }
 
-  function generateReportVersion() {
+  async function generateReportVersion() {
+    if (!state) return;
+    setIsGeneratingReport(true);
+    setGenerationMessage("正在调用大模型生成 Pathfinder 报告...");
+    const requestedAt = new Date().toISOString();
+
+    try {
+      const response = await fetch("/api/reports/generate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(state)
+      });
+      if (!response.ok) {
+        throw new Error(`Report API failed with status ${response.status}`);
+      }
+      const payload = (await response.json()) as {
+        report: GeneratedReport;
+        model: string;
+        warning?: string;
+      };
+
+      updateState((draft) => {
+        const next = structuredClone(draft);
+        const target = currentClient(next);
+        const completion = completionPercent(next);
+        target.reports.unshift({
+          version: `V1.${target.reports.length + 1}`,
+          createdAt: requestedAt,
+          completion,
+          status: payload.warning ? "failed" : "generated",
+          model: payload.model,
+          html: JSON.stringify(payload.report)
+        });
+        return next;
+      });
+      setGenerationMessage(payload.warning ? `已生成兜底报告：${payload.warning}` : `已使用 ${payload.model} 生成报告。`);
+    } catch (error) {
+      updateState((draft) => {
+        const next = structuredClone(draft);
+        const target = currentClient(next);
+        const completion = completionPercent(next);
+        target.reports.unshift({
+          version: `V1.${target.reports.length + 1}`,
+          createdAt: requestedAt,
+          completion,
+          status: "failed",
+          model: "local-fallback",
+          html: JSON.stringify({
+            executiveSummary: "报告 API 调用失败，系统已保留当前结构化草稿。请检查 API 配置后重新生成。",
+            currentSuccessProbability: reportMetrics(next).probability,
+            potentialSuccessProbability: reportMetrics(next).potential,
+            biggestStrength: reportMetrics(next).strongest,
+            biggestConstraint: reportMetrics(next).weakest,
+            primaryRecommendation: "请检查模型供应商配置、网络连接和 API Key，然后重新生成。",
+            sections: reportSections(next).map(({ question, title, answer, score }) => ({
+              layer: question.layer,
+              title,
+              content: answer,
+              score,
+              decisionImpact: `权重 ${question.weight}/10，相关性 ${question.relevance}%。`
+            })),
+            finalRecommendation: "当前版本是失败兜底稿，不建议作为正式客户交付。"
+          } satisfies GeneratedReport)
+        });
+        return next;
+      });
+      setGenerationMessage(error instanceof Error ? error.message : "报告生成失败。");
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  }
+
+  function saveManualReportVersion() {
     if (!state) return;
     updateState((draft) => {
       const next = structuredClone(draft);
@@ -134,6 +211,8 @@ export function PathfinderWorkspace({ view }: Props) {
         version: `V1.${target.reports.length + 1}`,
         createdAt: new Date().toISOString(),
         completion,
+        status: "manual",
+        model: "manual-snapshot",
         html: `Generated Pathfinder report for ${target.code} at ${completion}% completion.`
       });
       return next;
@@ -330,9 +409,11 @@ export function PathfinderWorkspace({ view }: Props) {
           <ReportView
             state={state}
             canSaveVersion={activeUser.role === "admin"}
+            generationMessage={generationMessage}
+            isGenerating={isGeneratingReport}
             onGenerateReport={generateReportVersion}
             onPrint={() => window.print()}
-            onSaveVersion={generateReportVersion}
+            onSaveVersion={saveManualReportVersion}
           />
         )}
 
@@ -636,25 +717,56 @@ function AdminView({
 function ReportView({
   state,
   canSaveVersion,
+  generationMessage,
+  isGenerating,
   onGenerateReport,
   onPrint,
   onSaveVersion
 }: {
   state: PathfinderState;
   canSaveVersion: boolean;
+  generationMessage: string;
+  isGenerating: boolean;
   onGenerateReport: () => void;
   onPrint: () => void;
   onSaveVersion: () => void;
 }) {
   const client = currentClient(state);
-  const metrics = reportMetrics(state);
-  const sections = reportSections(state);
+  const latestReport = client.reports[0];
+  const generatedReport = parseGeneratedReport(latestReport?.html);
+  const metrics = generatedReport
+    ? {
+        probability: generatedReport.currentSuccessProbability,
+        potential: generatedReport.potentialSuccessProbability,
+        strongest: generatedReport.biggestStrength,
+        weakest: generatedReport.biggestConstraint
+      }
+    : reportMetrics(state);
+  const sections = generatedReport
+    ? generatedReport.sections.map((section) => ({
+        key: `${section.layer}-${section.title}`,
+        layer: section.layer,
+        title: section.title,
+        score: section.score,
+        answer: section.content,
+        category: section.title,
+        decisionImpact: section.decisionImpact
+      }))
+    : reportSections(state).map(({ question, title, score, answer }) => ({
+        key: question.id,
+        layer: question.layer,
+        title,
+        score,
+        answer,
+        category: question.category,
+        decisionImpact: `权重 ${question.weight}/10，相关性 ${question.relevance}%。该层将影响总体成功概率、关键杠杆排序与路线图优先级。`
+      }));
 
   return (
     <>
       <div className="report-actions">
-        <button className="primary-button" onClick={onGenerateReport}>
-          生成 Pathfinder 报告
+        <button className="primary-button" disabled={isGenerating} onClick={onGenerateReport}>
+          {isGenerating ? "生成中..." : "生成 Pathfinder 报告"}
         </button>
         {canSaveVersion && (
           <button className="ghost-button" onClick={onSaveVersion}>
@@ -665,6 +777,7 @@ function ReportView({
           导出 / 打印 PDF
         </button>
       </div>
+      {generationMessage && <div className="generation-message">{generationMessage}</div>}
       <article className="report-paper">
         <header className="report-cover">
           <p className="eyebrow">Pathfinder Decision Intelligence Navigator</p>
@@ -675,18 +788,18 @@ function ReportView({
             <div>评估日期</div>
             <div>{new Date().toLocaleDateString("zh-CN")}</div>
             <div>报告版本</div>
-            <div>{client.reports[0]?.version ?? "Draft - not generated"}</div>
+            <div>{latestReport?.version ?? "Draft - not generated"}</div>
             <div>保密等级</div>
             <div>Confidential - For Client Use Only</div>
           </div>
         </header>
 
-        {client.reports[0] ? (
+        {latestReport ? (
           <section className="generation-banner">
             <strong>报告已生成</strong>
             <span>
-              {client.reports[0].version} · {new Date(client.reports[0].createdAt).toLocaleString("zh-CN")} · 完成度{" "}
-              {client.reports[0].completion}%
+              {latestReport.version} · {new Date(latestReport.createdAt).toLocaleString("zh-CN")} · 完成度{" "}
+              {latestReport.completion}% · {latestReport.model ?? "model unknown"}
             </span>
           </section>
         ) : (
@@ -708,26 +821,23 @@ function ReportView({
             <div>最大限制</div>
             <div>{metrics.weakest}</div>
             <div>最重要建议</div>
-            <div>未来 90 天聚焦 V1 可交付版本、真实客户验证和关键杠杆改善，不扩张到完整生态系统。</div>
+            <div>{generatedReport?.primaryRecommendation ?? "未来 90 天聚焦 V1 可交付版本、真实客户验证和关键杠杆改善，不扩张到完整生态系统。"}</div>
           </div>
         </section>
 
-        {sections.map(({ question, title, score, answer }) => (
-          <section className="report-section" key={question.id}>
+        {sections.map(({ key, layer, title, score, answer, category, decisionImpact }) => (
+          <section className="report-section" key={key}>
             <h3>
-              第{question.layer}层：{title}
+              第{layer}层：{title}
             </h3>
             <p>{answer}</p>
             <div className="section-table">
               <div className="head">维度 Dimension</div>
               <div className="head">当前评分 Score</div>
               <div className="head">决策影响 Decision Impact</div>
-              <div>{question.category}</div>
+              <div>{category}</div>
               <div>{score}/100</div>
-              <div>
-                权重 {question.weight}/10，相关性 {question.relevance}
-                %。该层将影响总体成功概率、关键杠杆排序与路线图优先级。
-              </div>
+              <div>{decisionImpact}</div>
             </div>
           </section>
         ))}
@@ -735,13 +845,24 @@ function ReportView({
         <section className="report-section">
           <h3>最终建议 Final Recommendation</h3>
           <p>
-            当前最应该做的不是继续扩大理论，而是把已有 Pathfinder
-            框架压缩成可交付版本，并用真实客户反馈持续校准。V1 只需要做到：客户愿意说真话，系统能整理信息，报告能指出关键路径，客户愿意为结果付费。
+            {generatedReport?.finalRecommendation ??
+              "当前最应该做的不是继续扩大理论，而是把已有 Pathfinder 框架压缩成可交付版本，并用真实客户反馈持续校准。V1 只需要做到：客户愿意说真话，系统能整理信息，报告能指出关键路径，客户愿意为结果付费。"}
           </p>
         </section>
       </article>
     </>
   );
+}
+
+function parseGeneratedReport(value: string | undefined): GeneratedReport | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as GeneratedReport;
+    if (!parsed.sections?.length) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 function MemoryView({ state, role }: { state: PathfinderState; role: UserRole }) {

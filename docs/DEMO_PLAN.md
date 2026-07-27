@@ -101,6 +101,7 @@ Show:
 ## Demo Risk Controls
 
 - If browser speech recognition does not work, use text input. Voice support depends on browser permissions.
+- If the model API is slow or unavailable, the system will generate a deterministic fallback report and show a warning instead of breaking the demo.
 - If the page behaves oddly after a production build, restart the dev server with `npm run dev`.
 - If old local data gets confusing, use a fresh browser profile or clear site data for `localhost:3000`.
 - Do not claim production security yet. Current login is local prototype auth. Phase 2 will add database-backed auth and server sessions.
@@ -122,6 +123,7 @@ Real in V1:
 - real typed user answers
 - configurable questions, weightage, relevance, and data source confidence
 - structured Pathfinder report generation
+- OpenAI-compatible model API report generation through the server route
 - per-client local memory and report versions
 
 Prototype in V1:
